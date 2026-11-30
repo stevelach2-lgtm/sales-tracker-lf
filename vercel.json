@@ -5,6 +5,6 @@
     { "source": "/flip/settings", "destination": "/flip/index.html" }
   ],
   "crons": [
-    { "path": "/api/flip-cron", "schedule": "15 * * * *" }
+    { "path": "/api/flip-cron", "schedule": "15 13 * * *" }
   ]
 }

@@ -524,12 +524,15 @@ export function zonedParts(date, timeZone = TIME_ZONE) {
 export function cronPlan(date, timeZone = TIME_ZONE) {
   const parts = zonedParts(date, timeZone);
   const quiet = parts.hour >= 21 || parts.hour < 8;
+  // Hour 9 covers the one daily Vercel run during daylight saving time
+  // (13:15 UTC is 8:15 AM standard time and 9:15 AM daylight time).
+  const morning = parts.hour === 8 || parts.hour === 9;
   return {
     quiet,
     day: parts.day,
     hour: parts.hour,
-    sendDeals: !quiet && DEAL_SCAN_HOURS.includes(parts.hour),
-    sendListBy: !quiet && parts.hour === 8
+    sendDeals: !quiet && (DEAL_SCAN_HOURS.includes(parts.hour) || morning),
+    sendListBy: !quiet && morning
   };
 }
 

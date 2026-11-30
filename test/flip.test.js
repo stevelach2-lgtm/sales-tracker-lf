@@ -391,6 +391,11 @@ test('quiet hours block sends, and deal scans run only on the 3-hour marks', () 
   const summer = logic.cronPlan(new Date('2026-07-15T12:15:00Z'));
   assert.equal(summer.hour, 8);
   assert.equal(summer.sendListBy, true);
+
+  const summerDaily = logic.cronPlan(new Date('2026-07-15T13:15:00Z'));
+  assert.equal(summerDaily.hour, 9);
+  assert.equal(summerDaily.sendDeals, true);
+  assert.equal(summerDaily.sendListBy, true);
 });
 
 test('strong deals are notified once, and the first run only remembers what is already there', () => {

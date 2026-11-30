@@ -75,15 +75,14 @@ Copy it down the rows that should have a label.
 4. Open Flip from the new icon.
 5. Tap **Allow notifications**. iPhone only shows the permission after that tap, and only from the home-screen icon.
 
-## 6. Alerts need an hourly check
+## 6. Alerts run once each morning
 
-The check runs at 15 minutes past every hour. It only sends between 8 AM and 9 PM Eastern.
+The check is scheduled once a day at 13:15 UTC. That is 8:15 AM Eastern in winter and 9:15 AM Eastern in summer. The free Vercel plan rejects a schedule that runs more than once a day, and that rejection blocks the whole site from deploying.
 
-- Strong deals go out around 8:15, 11:15, 2:15, 5:15, and 8:15.
-- "Time to list" goes out once each morning, around 8:15, for items whose list-by date is today or earlier.
+- The morning run sends strong-deal alerts and the "time to list" reminders.
 - Nothing sends from 9 PM to 8 AM.
-
-Vercel only runs an hourly check on a plan that allows it. On the free Hobby plan the check is limited to once a day, so move the project to Pro (or another plan that allows this schedule) or the daytime deal alerts will not run on time.
+- The code also knows the later deal checks at 11:15, 2:15, 5:15, and 8:15 Eastern. They stay quiet on this once-a-day schedule.
+- On a Vercel plan that allows more than one run a day, change the schedule in `vercel.json` from `15 13 * * *` to `15 * * * *`. The app then sends only in those Eastern hours and still stays quiet overnight.
 
 The first check remembers deals already on the sheet and stays quiet about them. Deals added after that can send an alert.
 
