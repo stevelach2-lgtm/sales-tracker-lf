@@ -2256,6 +2256,76 @@
       padding-right: env(safe-area-inset-right);
     }
 
+    .cal-entry { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .cal-entry .dash-date { margin-bottom: 0; min-width: 0; }
+    .cal-open {
+      flex-shrink: 0;
+      min-height: 44px;
+      padding: 8px 12px;
+      border: none;
+      border-radius: 999px;
+      background: var(--green);
+      color: #fff;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .cal-wrap { padding: 4px 12px 24px; }
+    .cal-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+    .cal-nav h2 { font-size: 18px; font-weight: 900; text-align: center; }
+    .cal-nav button {
+      width: 44px; height: 44px; border-radius: 12px; border: 1.5px solid var(--border);
+      background: #fff; font-size: 22px; font-weight: 800; line-height: 1; cursor: pointer; color: var(--text);
+    }
+    .cal-prods { display: flex; gap: 6px; margin-bottom: 10px; }
+    .cal-prod {
+      flex: 1; min-height: 44px; border-radius: 999px; border: 1.5px solid var(--border);
+      background: #fff; font-family: inherit; font-weight: 800; font-size: 13px; cursor: pointer; color: var(--text);
+    }
+    .cal-prod.on { background: var(--green); color: #fff; border-color: var(--green); }
+    .cal-totals { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+    .cal-stat { background: #fff; border: 1.5px solid var(--border); border-radius: 14px; padding: 10px 12px; }
+    .cal-stat b { display: block; font-size: 22px; font-weight: 900; letter-spacing: -.4px; line-height: 1.1; }
+    .cal-stat span { font-size: 11px; font-weight: 800; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+    .cal-weekdays, .cal-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+    .cal-weekdays { margin-bottom: 4px; }
+    .cal-weekdays div { text-align: center; font-size: 10px; font-weight: 800; color: var(--muted); }
+    .cal-week { margin-bottom: 4px; }
+    .cal-day {
+      min-height: 54px; border-radius: 10px; border: 1.5px solid var(--border); background: #fff;
+      padding: 3px 1px; cursor: pointer; text-align: center; color: var(--text); font-family: inherit;
+    }
+    .cal-day .cal-num { font-size: 12px; font-weight: 800; line-height: 1.1; }
+    .cal-day .cal-count { font-size: 10px; font-weight: 700; color: var(--muted); line-height: 1.15; }
+    .cal-out { opacity: .45; }
+    .cal-sale { background: var(--green-light); border-color: #86EFAC; }
+    .cal-sale .cal-sold { color: var(--green-dark); font-weight: 900; }
+    .cal-today { box-shadow: inset 0 0 0 1.5px #111; }
+    .cal-on { border-color: var(--green-dark); box-shadow: inset 0 0 0 2px var(--green); }
+    .cal-key { font-size: 11px; color: var(--muted); font-weight: 700; margin: 6px 2px 0; line-height: 1.35; }
+    .cal-detail h3 { font-size: 16px; font-weight: 900; margin: 12px 0 8px; }
+    .cal-empty { font-size: 13px; color: var(--muted); font-weight: 700; margin-bottom: 8px; }
+    .cal-lead { background: #fff; border: 1.5px solid var(--border); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; }
+    .cal-name { font-size: 16px; font-weight: 900; line-height: 1.25; }
+    .cal-meta { font-size: 13px; font-weight: 700; color: var(--muted); margin-top: 2px; line-height: 1.35; }
+    .cal-result.sold { color: var(--green-dark); }
+    .cal-result.pending { color: #92400E; }
+    .cal-result.not_sold { color: #B91C1C; }
+    .cal-chart { background: #fff; border: 1.5px solid var(--border); border-radius: 14px; padding: 10px 8px 8px; margin-top: 12px; }
+    .cal-legend { font-size: 12px; font-weight: 800; color: var(--muted); display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
+    .cal-swipe { margin-left: auto; font-size: 11px; }
+    .cal-swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+    .cal-swatch.leads { background: #CBD5E1; }
+    .cal-swatch.sales { background: var(--green); margin-left: 8px; }
+    .cal-bars { display: flex; gap: 3px; overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 4px; }
+    .cal-col { flex: 0 0 22px; text-align: center; }
+    .cal-pair { height: 72px; display: flex; align-items: flex-end; justify-content: center; gap: 2px; }
+    .cal-col .bar { width: 7px; border-radius: 3px 3px 0 0; display: block; }
+    .cal-col .bar.leads { background: #CBD5E1; }
+    .cal-col .bar.sales { background: var(--green); }
+    .cal-d { font-size: 9px; font-weight: 700; color: var(--muted); }
+
   </style>
 </head>
 
@@ -2344,7 +2414,10 @@
       <!-- DASHBOARD -->
       <div id="p-dash" class="page active">
         <div class="v2-top" id="dashTopBar">
-          <div class="dash-date" id="heroDate"></div>
+          <div class="cal-entry">
+            <div class="dash-date" id="heroDate"></div>
+            <button type="button" id="openDayCalendar" class="cal-open" onclick="openDayCalendar()">Day by day</button>
+          </div>
           <div class="v2-earned-label">Earned this week</div>
           <div class="v2-earned" id="dashEarned">—</div>
           <div class="v2-goal-meta" id="dashGoalMeta">Goal $3,500</div>
@@ -2397,7 +2470,13 @@
       <div id="p-hist" class="page">
         <div class="hist-tabs">
           <button class="htab active" onclick="switchHistTab('leads',this); filterHist('all')">📋 Sales History</button>
+          <button class="htab" id="htab-cal" onclick="switchHistTab('calendar',this)">📅 Calendar</button>
           <button class="htab" id="htab-fu" onclick="switchHistTab('followups',this)">📲 Follow-ups</button>
+        </div>
+        <div id="histCalSection" style="display:none">
+          <div id="dayCalBody">
+            <div class="loading"><div class="spinner"></div></div>
+          </div>
         </div>
         <!-- All Leads sub-section -->
         <div id="histLeadsSection">
@@ -3648,6 +3727,7 @@
   </div>
   <input id="mockupPhotoInput" type="file" accept="image/*" style="display:none" onchange="mockupPhotoChosen(this)">
   <script src="lib/v2-logic.js"></script>
+  <script src="lib/day-counts.js"></script>
   <script>
     // ─────────────────────────────────────────
     // STATE
@@ -4535,11 +4615,118 @@
     // ─────────────────────────────────────────
     function switchHistTab(tab, btn) {
       document.querySelectorAll('.htab').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
+      if (btn) btn.classList.add('active');
       const leads = document.getElementById('histLeadsSection');
       const fups = document.getElementById('histFuSection');
-      if (tab === 'leads') { leads.style.display = 'block'; fups.style.display = 'none'; }
-      else { leads.style.display = 'none'; fups.style.display = 'block'; loadFollowUps(); }
+      const cal = document.getElementById('histCalSection');
+      if (leads) leads.style.display = tab === 'leads' ? 'block' : 'none';
+      if (fups) fups.style.display = tab === 'followups' ? 'block' : 'none';
+      if (cal) cal.style.display = tab === 'calendar' ? 'block' : 'none';
+      if (tab === 'followups') return loadFollowUps();
+      if (tab === 'calendar') return loadDayCalendar();
+    }
+
+    // Month calendar of leads (appointment day, Eastern) and sales (sale date).
+    let dayCalState = { year: null, month: null, product: 'all', selected: null, rows: [], today: '' };
+
+    function openDayCalendar() {
+      window.skipDefaultHist = true;
+      goTo('hist');
+      return switchHistTab('calendar', document.getElementById('htab-cal'));
+    }
+
+    function dayCalColumns() {
+      return 'id,customer_name,followup_name,product,status,sale_amount,is_cancelled,sales_date,appointment_at,job_number,not_sold_reasons(label)';
+    }
+
+    function dayCalQuery(apply) {
+      const full = dayCalColumns();
+      const run = (cols) => apply(sb.from('leads').select(cols));
+      return run(full).then(res => {
+        if (res && res.error && /not_sold_reasons/i.test(res.error.message || '')) {
+          return run(full.replace(',not_sold_reasons(label)', ''));
+        }
+        return res;
+      });
+    }
+
+    async function loadDayCalendar() {
+      const body = document.getElementById('dayCalBody');
+      if (!body) return;
+      if (!window.DayCounts) {
+        body.innerHTML = '<div class="empty"><p>Calendar could not start.</p></div>';
+        return;
+      }
+      if (!sb) {
+        body.innerHTML = '<div class="empty"><p>Sign in to see the calendar.</p></div>';
+        return;
+      }
+      const clock = etClock(new Date());
+      dayCalState.today = clock.key;
+      if (!dayCalState.year) {
+        dayCalState.year = clock.y;
+        dayCalState.month = clock.m;
+        dayCalState.selected = clock.key;
+      }
+      body.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+      try {
+        const range = window.DayCounts.visibleRange(dayCalState.year, dayCalState.month);
+        const [bySale, byAppt] = await Promise.all([
+          dayCalQuery(q => q.gte('sales_date', range.start).lte('sales_date', range.end)),
+          dayCalQuery(q => q.gte('appointment_at', range.appointmentFrom).lt('appointment_at', range.appointmentTo))
+        ]);
+        if (bySale.error) throw bySale.error;
+        if (byAppt.error) throw byAppt.error;
+        const merged = {};
+        (bySale.data || []).concat(byAppt.data || []).forEach(row => {
+          if (row && row.id) merged[row.id] = row;
+        });
+        dayCalState.rows = Object.keys(merged).map(id => merged[id]);
+        paintDayCalendar();
+      } catch (err) {
+        console.error('day calendar', err);
+        body.innerHTML = '<div class="empty"><p>Could not load the calendar.</p></div>';
+      }
+    }
+
+    function paintDayCalendar() {
+      const body = document.getElementById('dayCalBody');
+      if (!body || !window.DayCounts) return;
+      const model = window.DayCounts.buildCalendar(dayCalState.rows, {
+        year: dayCalState.year,
+        month: dayCalState.month,
+        product: dayCalState.product,
+        today: dayCalState.today,
+        selected: dayCalState.selected
+      });
+      body.innerHTML = window.DayCounts.renderCalendar(model);
+    }
+
+    function shiftDayCalendar(delta) {
+      let month = dayCalState.month + delta;
+      let year = dayCalState.year;
+      if (month < 1) { month = 12; year -= 1; }
+      if (month > 12) { month = 1; year += 1; }
+      dayCalState.year = year;
+      dayCalState.month = month;
+      const prefix = year + '-' + String(month).padStart(2, '0');
+      if (!dayCalState.selected || dayCalState.selected.slice(0, 7) !== prefix) {
+        dayCalState.selected = dayCalState.today.slice(0, 7) === prefix ? dayCalState.today : prefix + '-01';
+      }
+      return loadDayCalendar();
+    }
+
+    function setDayCalProduct(product) {
+      dayCalState.product = product === 'roofline' || product === 'leaffilter' ? product : 'all';
+      paintDayCalendar();
+    }
+
+    function selectDayCalendar(date) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '')) return;
+      dayCalState.selected = date;
+      paintDayCalendar();
+      const detail = document.getElementById('calDetail');
+      if (detail && detail.scrollIntoView) detail.scrollIntoView({ block: 'nearest' });
     }
 
     // ─────────────────────────────────────────
