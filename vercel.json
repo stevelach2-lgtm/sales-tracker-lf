@@ -1,0 +1,10 @@
+{
+  "rewrites": [
+    { "source": "/flip/item", "destination": "/flip/index.html" },
+    { "source": "/flip/deals", "destination": "/flip/index.html" },
+    { "source": "/flip/settings", "destination": "/flip/index.html" }
+  ],
+  "crons": [
+    { "path": "/api/flip-cron", "schedule": "15 13 * * *" }
+  ]
+}
