@@ -2352,16 +2352,19 @@
 
     <!-- Auth Tabs -->
     <div id="authForm" style="display:none;">
-      <!-- Sign In. New accounts are turned off; Steve signs in with the account he already has. -->
+      <!-- Sign in, or create an account with the invite code. -->
       <div id="panelLogin">
         <label class="cfg-lbl">Email</label>
         <input type="email" class="cfg-inp" id="authEmail" placeholder="you@email.com">
         <label class="cfg-lbl">Password</label>
         <input type="password" class="cfg-inp" id="authPass" placeholder="••••••••">
         <button class="cfg-btn" onclick="doLogin()" id="loginBtn" style="margin-bottom:8px;">Sign In</button>
+        <p class="cfg-help" style="margin:0 0 8px">
+          <a href="#" id="openSignup" onclick="showAuthTab('signup');return false;" style="color:var(--green);font-weight:700;text-decoration:none">Have an invite code? Create an account</a>
+        </p>
         <p class="cfg-help" style="display:flex;justify-content:space-between;align-items:center">
-          <a href="#" onclick="showForgotPw()" style="color:var(--green);font-weight:700;text-decoration:none">Forgot password?</a>
-          <a href="#" onclick="showDbSetup(true)" style="color:var(--muted);text-decoration:none">⚙️ Database Setup</a>
+          <a href="#" onclick="showForgotPw();return false;" style="color:var(--green);font-weight:700;text-decoration:none">Forgot password?</a>
+          <a href="#" onclick="showDbSetup(true);return false;" style="color:var(--muted);text-decoration:none">⚙️ Database Setup</a>
         </p>
 
         <!-- Forgot Password Panel -->
@@ -2371,6 +2374,19 @@
           <button onclick="doForgotPw()" id="resetBtn" style="width:100%;padding:12px;border:none;border-radius:10px;background:var(--green);color:#fff;font-family:'Inter',sans-serif;font-size:14px;font-weight:700;cursor:pointer;margin-bottom:6px">Send Reset Link</button>
           <p style="font-size:11px;color:var(--muted);text-align:center;margin:0">Check your email for a link to set a new password</p>
         </div>
+      </div>
+      <div id="panelSignup" style="display:none">
+        <p class="cfg-sub" style="margin-bottom:12px">Enter the invite code you were sent. You'll be signed in right away. No confirmation email.</p>
+        <label class="cfg-lbl">Invite code</label>
+        <input type="text" class="cfg-inp" id="signupCode" autocomplete="off" placeholder="Invite code">
+        <label class="cfg-lbl">Email</label>
+        <input type="email" class="cfg-inp" id="signupEmail" autocomplete="username" placeholder="you@email.com">
+        <label class="cfg-lbl">Password</label>
+        <input type="password" class="cfg-inp" id="signupPass" autocomplete="new-password" placeholder="6+ characters">
+        <button class="cfg-btn" onclick="doSignup()" id="signupBtn" style="margin-bottom:8px;">Create account</button>
+        <p class="cfg-help">
+          <a href="#" onclick="showAuthTab('login');return false;" style="color:var(--green);font-weight:700;text-decoration:none">Back to sign in</a>
+        </p>
       </div>
     </div>
 
@@ -2682,8 +2698,9 @@
             <div class="s-sub" style="margin-bottom:12px">Used for the daily driving log and for Leave by. The route starts and ends at home. The first appointment of the day starts from here.</div>
             <label class="fl">Home address</label>
             <input type="text" class="fi" id="mileageHome" autocomplete="street-address"
-              value="221 Sunny Jim Dr, Medford, NJ 08055"
-              placeholder="221 Sunny Jim Dr, Medford, NJ 08055" style="margin-bottom:10px">
+              value=""
+              placeholder="Street, city, state, ZIP" style="margin-bottom:6px">
+            <div id="mileageHomePrompt" style="display:block;font-size:12px;font-weight:700;color:#92400E;line-height:1.4;margin-bottom:10px">Add your home address. Mileage starts and ends there. It stays blank until you save one.</div>
             <label class="fl">IRS business standard mileage rate ($ per mile)</label>
             <input type="number" class="fi" id="mileageRate" inputmode="decimal" min="0" step="0.001" value="0.76"
               style="margin-bottom:6px">
@@ -2756,11 +2773,11 @@
           <div id="smsConfigSection" style="display:none">
             <div class="s-sub" style="margin-bottom:10px">Edit every follow-up text, including the appointment confirmation, On my way, and Running late. Saved to your account. Use [Name] or [First name] for the customer's first name, [RepName] for yours, [Product] for LeafFilter or permanent lighting on follow-ups, and [Referral link] for the link below. On the confirmation, [Product] is the visit type and drops out when no product is set. [today/tomorrow], [time], and [address] fill from the appointment. On my way and Running late use [minutes].</div>
             <label class="fl">Referral app link</label>
-            <input type="url" class="fi" id="fuReferralLink" value="https://gtrfl.us/TNCz3q" placeholder="https://gtrfl.us/TNCz3q" style="margin-bottom:8px;font-size:12px">
+            <input type="url" class="fi" id="fuReferralLink" value="" placeholder="Your referral link" style="margin-bottom:8px;font-size:12px">
             <button type="button" onclick="saveReferralLinkSetting()" style="width:100%;padding:12px;border:1.5px solid var(--border);border-radius:10px;background:#fff;color:#000;font-family:'Inter',sans-serif;font-size:13px;font-weight:700;cursor:pointer;margin-bottom:12px">Save referral link</button>
             <label class="fl">Night mockup</label>
             <textarea class="fi" id="mockupSmsTemplate" style="min-height:88px;margin-bottom:8px;font-size:13px"></textarea>
-            <div style="font-size:11px;color:var(--muted);line-height:1.4;margin-bottom:8px">Used when you text a night lighting mockup. Steve still taps Send himself. [First name] is the customer.</div>
+            <div style="font-size:11px;color:var(--muted);line-height:1.4;margin-bottom:8px">Used when you text a night lighting mockup. You still tap Send yourself. [First name] is the customer. [RepName] is the first name in My Profile.</div>
             <button type="button" onclick="saveMockupSmsTemplate()" style="width:100%;padding:12px;border:1.5px solid var(--border);border-radius:10px;background:#fff;color:#000;font-family:'Inter',sans-serif;font-size:13px;font-weight:700;cursor:pointer;margin-bottom:12px">Save night mockup text</button>
             <div style="margin-bottom:12px">
               <button onclick="openFuTemplateEditor()"
@@ -3779,8 +3796,14 @@
 
     function showAuthTab(tab) {
       const login = document.getElementById('panelLogin');
-      if (login) login.style.display = 'block';
-      if (tab === 'signup') toast('New accounts are turned off. Sign in with your existing account.', 'err');
+      const signup = document.getElementById('panelSignup');
+      const showSignup = tab === 'signup';
+      if (login) login.style.display = showSignup ? 'none' : 'block';
+      if (signup) signup.style.display = showSignup ? 'block' : 'none';
+      if (showSignup) {
+        const code = document.getElementById('signupCode');
+        if (code) setTimeout(() => code.focus(), 50);
+      }
     }
 
     function checkPasswordResetToken() {
@@ -3853,43 +3876,43 @@
     }
 
     async function doSignup() {
-      const firstEl = document.getElementById('signupFirst');
-      if (!firstEl) { toast('New accounts are turned off. Sign in with your existing account.', 'err'); return; }
-      const first = firstEl.value.trim();
-      const last = document.getElementById('signupLast').value.trim();
-      const email = document.getElementById('signupEmail').value.trim();
-      const phone = document.getElementById('signupPhone').value.trim();
-      const office = document.getElementById('signupOffice').value.trim();
-      const pass = document.getElementById('signupPass').value.trim();
-
-      if (!first || !last) { toast('Please enter your first and last name', 'err'); return; }
+      const codeEl = document.getElementById('signupCode');
+      const emailEl = document.getElementById('signupEmail');
+      const passEl = document.getElementById('signupPass');
+      const code = codeEl ? codeEl.value.trim() : '';
+      const email = emailEl ? emailEl.value.trim() : '';
+      const pass = passEl ? passEl.value : '';
+      if (!code) { toast('Enter the invite code', 'err'); return; }
       if (!email) { toast('Please enter your email', 'err'); return; }
-      if (!phone) { toast('Please enter your phone number', 'err'); return; }
-      if (!office) { toast('Please enter your office location', 'err'); return; }
       if (!pass || pass.length < 6) { toast('Password must be at least 6 characters', 'err'); return; }
 
       const btn = document.getElementById('signupBtn');
-      btn.textContent = 'Creating account...';
-
-      const { data, error } = await sb.auth.signUp({ email, password: pass });
-      if (error) { toast(error.message, 'err'); btn.textContent = 'Create Account'; return; }
-
-      // Save profile data
-      const userId = data.user?.id;
-      if (userId) {
-        await sb.from('profiles').upsert({
-          id: userId,
-          first_name: first,
-          last_name: last,
-          phone: phone,
-          office: office,
-          full_name: `${first} ${last}`,
+      if (btn) btn.textContent = 'Creating account...';
+      try {
+        const res = await fetch('/api/signup', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: code, email: email, password: pass })
         });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          toast((data && data.error) || 'Could not create the account', 'err');
+          if (btn) btn.textContent = 'Create account';
+          return;
+        }
+        const signed = await sb.auth.signInWithPassword({ email: email, password: pass });
+        if (btn) btn.textContent = 'Create account';
+        if (signed.error) {
+          toast('Account created. Sign in with that email and password.', 'err');
+          if (emailEl) document.getElementById('authEmail').value = email;
+          showAuthTab('login');
+          return;
+        }
+        boot();
+      } catch (e) {
+        if (btn) btn.textContent = 'Create account';
+        toast('Could not create the account', 'err');
       }
-
-      btn.textContent = 'Create Account';
-      toast('Welcome, ' + first + '! Signing you in...', 'ok');
-      setTimeout(boot, 1000);
     }
 
     async function signOut() {
@@ -3933,13 +3956,14 @@
         cfg.classList.remove('open');
         app.style.display = 'block';
 
+        _userId = session.user.id;
+        claimBrowserForUser(_userId);
         setDates();
         await loadReasons();
         await loadSettingsFromSupabase();
         await loadMileageSettings();
         // Load current user's profile for personalized SMS templates
         await loadRepProfile();
-        _userId = session.user.id;
         await loadFuTemplates();
         if (typeof loadMockupSmsUI === 'function') loadMockupSmsUI();
         if (typeof loadMockupConfig === 'function') loadMockupConfig();
@@ -4934,10 +4958,8 @@
     }
 
     function fuReferralLinkValue(override) {
-      const fallback = 'https://gtrfl.us/TNCz3q';
-      if (override == null) return fallback;
-      const link = String(override).trim();
-      return link || fallback;
+      if (override == null) return '';
+      return String(override).trim();
     }
 
     function fuReferralSteps(lead) {
@@ -5172,7 +5194,7 @@
 
     function fillFuMsg(tpl, fullName, repName, product, referralLink, extra) {
       const first = smsFirstName(fullName);
-      const rep = repName && repName !== 'Your Rep' ? repName : 'Steve';
+      const rep = repName && repName !== 'Your Rep' ? repName : 'your rep';
       let text = String(tpl || '');
       const nameToken = /\[(?:Name|First name)\]/g;
       if (first) text = text.replace(nameToken, first);
@@ -5217,7 +5239,7 @@
 
     function fillApptTravel(tpl, lead, minutes) {
       const name = (lead && (lead.customer_name || lead.followup_name || lead.name)) || '';
-      let text = fillFuMsg(String(tpl || ''), name, 'Steve', '', '');
+      let text = fillFuMsg(String(tpl || ''), name, _repName, '', '');
       const n = parseInt(minutes, 10);
       const mins = n > 0 && n < 600 ? String(n) : '15';
       return text.split('[minutes]').join(mins);
@@ -5249,8 +5271,8 @@
       const opt = FU_OPT_OUT;
       const sign = '– [RepName]';
       const t = (body) => body + '\n' + sign;
-      const referralInstall = "Hi [First name], it's Steve from LeafFilter. How did the install go? I hope your new [Product] looks great! Quick favor: if you know anyone who could use it, grab the referral app here [Referral link] and share your link. You get $250 for every friend whose project over $1,000 gets installed, no limit.";
-      const referralReminder = "Hi [First name], Steve from LeafFilter. Hope you're loving your new [Product]! Quick reminder: your referral link pays you $250 for every friend whose project over $1,000 gets installed, no limit. Get the app here: [Referral link]. Fall is when neighbors notice their gutters, so it's a great time to share it.";
+      const referralInstall = "Hi [First name], it's [RepName] from LeafFilter. How did the install go? I hope your new [Product] looks great! Quick favor: if you know anyone who could use it, grab the referral app here [Referral link] and share your link. You get $250 for every friend whose project over $1,000 gets installed, no limit.";
+      const referralReminder = "Hi [First name], [RepName] from LeafFilter. Hope you're loving your new [Product]! Quick reminder: your referral link pays you $250 for every friend whose project over $1,000 gets installed, no limit. Get the app here: [Referral link]. Fall is when neighbors notice their gutters, so it's a great time to share it.";
       return {
         price: {
           leaffilter: {
@@ -5309,9 +5331,9 @@
           roofline: { referral_install: referralInstall, referral_reminder: referralReminder }
         },
         confirm: {
-          appt_confirm: "Hi [First name], this is Steve with LeafFilter, confirming your [Product] appointment [today/tomorrow] at [time] at [address]. If possible, please have all homeowners present. Looking forward to meeting you!",
-          on_my_way: "Hi [First name], this is Steve with LeafFilter. I'm on my way and should be there in about [minutes] minutes. See you soon!",
-          running_late: "Hi [First name], this is Steve with LeafFilter. I'm running a little behind and will be there in about [minutes] minutes. Sorry for the wait, see you soon!"
+          appt_confirm: "Hi [First name], this is [RepName] with LeafFilter, confirming your [Product] appointment [today/tomorrow] at [time] at [address]. If possible, please have all homeowners present. Looking forward to meeting you!",
+          on_my_way: "Hi [First name], this is [RepName] with LeafFilter. I'm on my way and should be there in about [minutes] minutes. See you soon!",
+          running_late: "Hi [First name], this is [RepName] with LeafFilter. I'm running a little behind and will be there in about [minutes] minutes. Sorry for the wait, see you soon!"
         }
       };
     }
@@ -10796,12 +10818,11 @@
     // Closing a lead recalculates that day in the background and does not wait.
     // Miles Steve types stay until he taps Recalculate.
     // ─────────────────────────────────────────
-    const MILEAGE_HOME_DEFAULT = '221 Sunny Jim Dr, Medford, NJ 08055';
     const MILEAGE_RATE_DEFAULT = 0.76;
     const MILEAGE_PURPOSE_DEFAULT = 'LeafFilter sales appointments';
     const MILEAGE_GEO_KEY = 'mileage_geocode_cache_v1';
 
-    let mileageSettings = { home_address: MILEAGE_HOME_DEFAULT, mileage_rate: MILEAGE_RATE_DEFAULT };
+    let mileageSettings = { home_address: '', mileage_rate: MILEAGE_RATE_DEFAULT };
     let mileageState = { dateKey: '', log: null, leads: [], busy: false, error: '', drift: false, summary: null };
     let mileageQueue = Promise.resolve();
     let mileageGeoMem = null;
@@ -10829,7 +10850,55 @@
     }
 
     function mileageHomeAddress() {
-      return String(mileageSettings.home_address || MILEAGE_HOME_DEFAULT).trim() || MILEAGE_HOME_DEFAULT;
+      return String(mileageSettings.home_address || '').trim();
+    }
+
+    function mileageStorageKey(userId, name) {
+      return name + ':' + userId;
+    }
+
+    const PERSONAL_CACHE_KEYS = [
+      'mileage_home',
+      'mileage_rate',
+      'mileage_geocode_cache_v1',
+      'fu_referral_link',
+      'cc_fu_templates',
+      'cc_fu_msgs',
+      'cc_fu_msgs_migrated',
+      'cc_price_list',
+      'cc_price_list_roofline',
+      'cc_opening_pct',
+      'cc_admin_default',
+      'cc_admin_in_opening',
+      'cc_overage_pct_leaffilter',
+      'cc_overage_pct_roofline',
+      'cc_opening_retired',
+      'cc_mockup_sms',
+      'commGoal',
+      'bl_nvpil',
+      'bl_slg',
+      'bl_ntg',
+      'bl_cr',
+      'bl_dailySales',
+      'bl_weeklyRev',
+      'gc_token',
+      'gc_token_expiry',
+      'gc_silent_refresh',
+      'cal_unlogged_leads'
+    ];
+
+    function claimBrowserForUser(userId) {
+      if (!userId) return;
+      let prev = '';
+      try { prev = localStorage.getItem('lf_user_id') || ''; }
+      catch (e) { return; }
+      if (prev && prev !== userId) {
+        PERSONAL_CACHE_KEYS.forEach(key => {
+          try { localStorage.removeItem(key); } catch (err) {}
+        });
+        mileageSettings = { home_address: '', mileage_rate: MILEAGE_RATE_DEFAULT };
+      }
+      try { localStorage.setItem('lf_user_id', userId); } catch (e) {}
     }
 
     function mileageMoney(n) {
@@ -11239,6 +11308,14 @@
         const session = await mileageSession();
         if (!session) return;
         const home = mileageHomeAddress();
+        if (!home) {
+          if (mileageViewing(dateKey)) {
+            mileageState.busy = false;
+            mileageState.error = 'Add your home address in Settings. The route starts and ends there.';
+            renderMileage();
+          }
+          return;
+        }
         const fetched = await mileageFetchLeads(dateKey);
         if (fetched.error) throw fetched.error;
         const leads = fetched.leads;
@@ -11749,6 +11826,7 @@
       const purposeEl = document.getElementById('milesTripPurpose');
       const from = String((fromEl && fromEl.value) || '').trim() || mileageHomeAddress();
       const to = String((toEl && toEl.value) || '').trim();
+      if (!from) { toast('Enter a start address, or save your home address in Settings.', 'err'); return; }
       const name = String((nameEl && nameEl.value) || '').trim() || 'Manual stop';
       const purpose = String((purposeEl && purposeEl.value) || '').trim() || MILEAGE_PURPOSE_DEFAULT;
       const typed = String((milesEl && milesEl.value) || '').trim();
@@ -11913,29 +11991,47 @@
       setTimeout(() => URL.revokeObjectURL(a.href), 1500);
     }
 
+    function updateMileageHomePrompt() {
+      const prompt = document.getElementById('mileageHomePrompt');
+      if (!prompt) return;
+      prompt.style.display = mileageHomeAddress() ? 'none' : 'block';
+    }
+
     function loadMileageSettingsUI() {
       const home = document.getElementById('mileageHome');
       const rate = document.getElementById('mileageRate');
       if (home && document.activeElement !== home) home.value = mileageHomeAddress();
       if (rate && document.activeElement !== rate) rate.value = String(mileageRate());
+      updateMileageHomePrompt();
     }
 
     async function loadMileageSettings() {
       try {
-        const cachedHome = localStorage.getItem('mileage_home');
-        const cachedRate = mileageNormalizeRate(localStorage.getItem('mileage_rate'));
-        if (cachedHome) mileageSettings.home_address = cachedHome;
-        if (cachedRate) mileageSettings.mileage_rate = cachedRate;
-        loadMileageSettingsUI();
+        mileageSettings = { home_address: '', mileage_rate: MILEAGE_RATE_DEFAULT };
+        try {
+          localStorage.removeItem('mileage_home');
+          localStorage.removeItem('mileage_rate');
+        } catch (e) {}
         const session = await mileageSession();
+        if (session) {
+          try {
+            const cachedHome = localStorage.getItem(mileageStorageKey(session.user.id, 'mileage_home'));
+            const cachedRate = mileageNormalizeRate(localStorage.getItem(mileageStorageKey(session.user.id, 'mileage_rate')));
+            if (cachedHome) mileageSettings.home_address = cachedHome;
+            if (cachedRate) mileageSettings.mileage_rate = cachedRate;
+          } catch (e) {}
+        }
+        loadMileageSettingsUI();
         if (!session) return;
         const { data, error } = await sb.from('mileage_settings').select('home_address,mileage_rate').eq('user_id', session.user.id).maybeSingle();
         if (error || !data) return;
-        if (data.home_address) mileageSettings.home_address = data.home_address;
+        mileageSettings.home_address = data.home_address ? String(data.home_address).trim() : '';
         const savedRate = mileageNormalizeRate(data.mileage_rate);
         if (savedRate) mileageSettings.mileage_rate = savedRate;
-        localStorage.setItem('mileage_home', mileageSettings.home_address);
-        localStorage.setItem('mileage_rate', String(mileageSettings.mileage_rate));
+        try {
+          localStorage.setItem(mileageStorageKey(session.user.id, 'mileage_home'), mileageSettings.home_address);
+          localStorage.setItem(mileageStorageKey(session.user.id, 'mileage_rate'), String(mileageSettings.mileage_rate));
+        } catch (e) {}
         loadMileageSettingsUI();
         const from = document.getElementById('milesTripFrom');
         if (from && !String(from.value || '').trim()) from.value = mileageHomeAddress();
@@ -11945,14 +12041,18 @@
     async function saveMileageSettings() {
       const homeInput = document.getElementById('mileageHome');
       const rateInput = document.getElementById('mileageRate');
-      const home = String((homeInput && homeInput.value) || '').trim() || MILEAGE_HOME_DEFAULT;
+      const home = String((homeInput && homeInput.value) || '').trim();
       const rate = mileageNormalizeRate(rateInput && rateInput.value);
+      if (!home) { toast('Enter your home address', 'err'); return; }
       if (!rate) { toast('Enter a mileage rate above 0', 'err'); return; }
       mileageSettings.home_address = home;
       mileageSettings.mileage_rate = rate;
+      const session = await mileageSession();
       try {
-        localStorage.setItem('mileage_home', home);
-        localStorage.setItem('mileage_rate', String(rate));
+        if (session) {
+          localStorage.setItem(mileageStorageKey(session.user.id, 'mileage_home'), home);
+          localStorage.setItem(mileageStorageKey(session.user.id, 'mileage_rate'), String(rate));
+        }
       } catch (e) {}
       loadMileageSettingsUI();
       const from = document.getElementById('milesTripFrom');
@@ -12115,7 +12215,7 @@
     // ─────────────────────────────────────────
     // DASHBOARD V2 — display and workflow only
     // ─────────────────────────────────────────
-    const MOCKUP_SMS_DEFAULT = "Hi [First name], here's how your home could look at night with permanent lighting. Steve, LeafFilter";
+    const MOCKUP_SMS_DEFAULT = "Hi [First name], here's how your home could look at night with permanent lighting. [RepName], LeafFilter";
     let _condCache = {};
     let _homeLeg = null;
     let _condTimer = null;
@@ -12727,7 +12827,13 @@
       try {
         const session = await mileageSession();
         if (!session || token !== _todayDriveToken) return;
-        const home = await mileageGeocode(mileageHomeAddress());
+        const homeAddress = mileageHomeAddress();
+        if (!homeAddress) {
+          const el = document.getElementById('dashHomeBy');
+          if (el) el.textContent = 'Add your home address in Settings';
+          return;
+        }
+        const home = await mileageGeocode(homeAddress);
         if (!home || token !== _todayDriveToken) return;
         for (let i = 0; i < rows.length; i++) {
           if (token !== _todayDriveToken) return;
@@ -12886,7 +12992,8 @@
 
     function fillMockupSms(lead) {
       const first = smsFirstName((lead && (lead.customer_name || lead.followup_name)) || '');
-      return mockupSmsTemplate().replace(/\[First name\]/g, first).replace(/\[Name\]/g, first);
+      const rep = _repName && _repName !== 'Your Rep' ? _repName : 'your rep';
+      return mockupSmsTemplate().replace(/\[First name\]/g, first).replace(/\[Name\]/g, first).replace(/\[RepName\]/g, rep);
     }
 
     function mockupSmsTemplate() {
@@ -12923,7 +13030,7 @@
       mockupSlide(50);
       const slider = document.getElementById('mockupSlider');
       if (slider) slider.value = '50';
-      document.getElementById('mockupViewerMeta').textContent = 'Before photo by Steve · after made for the night view';
+      document.getElementById('mockupViewerMeta').textContent = 'Before photo · after made for the night view';
       const ask = document.getElementById('mockupAsk');
       if (ask) ask.style.display = 'none';
       const actions = document.getElementById('mockupViewerActions');

@@ -84,7 +84,7 @@ const {
   mergeFuTemplates
 } = api;
 
-const CONFIRM = "Hi [First name], this is Steve with LeafFilter, confirming your [Product] appointment [today/tomorrow] at [time] at [address]. If possible, please have all homeowners present. Looking forward to meeting you!";
+const CONFIRM = "Hi [First name], this is [RepName] with LeafFilter, confirming your [Product] appointment [today/tomorrow] at [time] at [address]. If possible, please have all homeowners present. Looking forward to meeting you!";
 
 function lead(extra) {
   return Object.assign({

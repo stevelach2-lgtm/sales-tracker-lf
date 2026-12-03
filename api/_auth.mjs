@@ -1,6 +1,7 @@
 // Shared login check for Vercel functions. The anon key is the same public key
 // already shipped in index.html. It cannot read other people's rows.
-// SUPABASE_SERVICE_ROLE_KEY is optional and is only used by /api/mockup-upload.
+// SUPABASE_SERVICE_ROLE_KEY is optional. /api/mockup-upload and /api/signup
+// read it on the server. It is never sent to the browser.
 
 const SUPABASE_URL = process.env.SUPABASE_URL || 'https://gktnrjtmuxhnxggqgpny.supabase.co';
 const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImdrdG5yanRtdXhobnhnZ3FncG55Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ5MTM3NjUsImV4cCI6MjA5MDQ4OTc2NX0.oTH6Gd1O2fRH5eaJsVSk2hSTVZmXCApf2_SNPQ5Qb-o';

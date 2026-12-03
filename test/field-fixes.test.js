@@ -218,13 +218,15 @@ test('calendar names and history notes are escaped', () => {
   assert.equal(list.textContent.includes('<img src=x onerror=alert(1)>'), true);
 });
 
-test('quote sits in the center of five tabs, miles lives in settings, and sign-up is gone', () => {
+test('quote sits in the center of five tabs, miles lives in settings, and signup asks for an invite code', () => {
   const ids = Array.from(document.querySelectorAll('nav.nav > .ni')).map(btn => btn.id);
   assert.deepEqual(ids, ['n-dash', 'n-hist', 'n-quote', 'n-comm', 'n-set']);
   assert.equal(document.getElementById('n-miles'), null);
   assert.equal(document.body.innerHTML.includes("goTo('miles')"), true);
   assert.equal(document.getElementById('tabSignup'), null);
-  assert.equal(document.getElementById('panelSignup'), null);
+  assert.equal(document.getElementById('openSignup') != null, true);
+  assert.equal(document.getElementById('panelSignup') != null, true);
+  assert.equal(document.getElementById('signupCode') != null, true);
   assert.equal(document.querySelector('link[rel="manifest"]') != null, true);
   assert.equal(fs.existsSync(path.join(root, 'manifest.json')), true);
   assert.equal(fs.existsSync(path.join(root, 'apple-touch-icon.png')), true);

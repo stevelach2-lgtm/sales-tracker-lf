@@ -19,8 +19,8 @@ const document = window.document;
 window.V2 = require('../lib/v2-logic.js');
 window._v2Preview = true;
 
-const ON_MY_WAY = "Hi [First name], this is Steve with LeafFilter. I'm on my way and should be there in about [minutes] minutes. See you soon!";
-const RUNNING_LATE = "Hi [First name], this is Steve with LeafFilter. I'm running a little behind and will be there in about [minutes] minutes. Sorry for the wait, see you soon!";
+const ON_MY_WAY = "Hi [First name], this is [RepName] with LeafFilter. I'm on my way and should be there in about [minutes] minutes. See you soon!";
+const RUNNING_LATE = "Hi [First name], this is [RepName] with LeafFilter. I'm running a little behind and will be there in about [minutes] minutes. Sorry for the wait, see you soon!";
 
 function makeSb(handlers) {
   const sentTouches = handlers.sentTouches;
@@ -129,11 +129,11 @@ describe('text any of today\'s pending appointments', { concurrency: false }, ()
     const joan = { customer_name: 'Joan Connor', product: null };
     assert.equal(
       window.fillApptTravel(ON_MY_WAY, joan, 15),
-      "Hi Joan, this is Steve with LeafFilter. I'm on my way and should be there in about 15 minutes. See you soon!"
+      "Hi Joan, this is your rep with LeafFilter. I'm on my way and should be there in about 15 minutes. See you soon!"
     );
     assert.equal(
       window.fillApptTravel(RUNNING_LATE, { customer_name: 'Mr. and Mrs. Pat Smith', product: 'roofline' }, 30),
-      "Hi Pat, this is Steve with LeafFilter. I'm running a little behind and will be there in about 30 minutes. Sorry for the wait, see you soon!"
+      "Hi Pat, this is your rep with LeafFilter. I'm running a little behind and will be there in about 30 minutes. Sorry for the wait, see you soon!"
     );
     const blank = window.fillApptTravel(ON_MY_WAY, { customer_name: '', product: null }, 10);
     assert.equal(blank.includes('[First name]'), false);
@@ -279,7 +279,7 @@ describe('text any of today\'s pending appointments', { concurrency: false }, ()
     assert.equal(ctx.opened[0].phone.replace(/\D/g, '').endsWith('2153624042'), true);
     assert.equal(
       ctx.opened[0].msg,
-      "Hi Joan, this is Steve with LeafFilter. I'm on my way and should be there in about 15 minutes. See you soon!"
+      "Hi Joan, this is your rep with LeafFilter. I'm on my way and should be there in about 15 minutes. See you soon!"
     );
     assert.equal(ctx.inserts.length, 0);
     assert.equal(ctx.updates.length, 0);
@@ -294,7 +294,7 @@ describe('text any of today\'s pending appointments', { concurrency: false }, ()
     assert.equal(ctx.opened.length, 2);
     assert.equal(
       ctx.opened[1].msg,
-      "Hi Joan, this is Steve with LeafFilter. I'm running a little behind and will be there in about 20 minutes. Sorry for the wait, see you soon!"
+      "Hi Joan, this is your rep with LeafFilter. I'm running a little behind and will be there in about 20 minutes. Sorry for the wait, see you soon!"
     );
     assert.equal(ctx.inserts.length, 0);
     assert.equal(ctx.updates.length, 0);
