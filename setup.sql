@@ -498,12 +498,17 @@ comment on column public.leads.drove_there is
 
 create table if not exists public.mileage_settings (
   user_id       uuid primary key default auth.uid() references auth.users(id) on delete cascade,
-  home_address  text not null default '221 Sunny Jim Dr, Medford, NJ 08055',
+  home_address  text,
   mileage_rate  numeric(6,4) not null default 0.7600,
   updated_at    timestamptz not null default now(),
-  constraint mileage_settings_rate_positive check (mileage_rate > 0),
-  constraint mileage_settings_home_present check (char_length(btrim(home_address)) > 0)
+  constraint mileage_settings_rate_positive check (mileage_rate > 0)
 );
+
+-- Existing databases may still have the old built-in address. Drop it
+-- without rewriting any saved row.
+alter table public.mileage_settings alter column home_address drop not null;
+alter table public.mileage_settings alter column home_address drop default;
+alter table public.mileage_settings drop constraint if exists mileage_settings_home_present;
 
 alter table public.mileage_settings enable row level security;
 

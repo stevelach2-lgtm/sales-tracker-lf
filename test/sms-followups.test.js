@@ -375,8 +375,8 @@ test('a do-not-text customer is left out of every text list, including ones alre
   assert.equal(html.includes("esFollowupStoppedReason === 'Do not text'"), true);
 });
 
-const referralInstall = "Hi [First name], it's Steve from LeafFilter. How did the install go? I hope your new [Product] looks great! Quick favor: if you know anyone who could use it, grab the referral app here [Referral link] and share your link. You get $250 for every friend whose project over $1,000 gets installed, no limit.";
-const referralReminder = "Hi [First name], Steve from LeafFilter. Hope you're loving your new [Product]! Quick reminder: your referral link pays you $250 for every friend whose project over $1,000 gets installed, no limit. Get the app here: [Referral link]. Fall is when neighbors notice their gutters, so it's a great time to share it.";
+const referralInstall = "Hi [First name], it's [RepName] from LeafFilter. How did the install go? I hope your new [Product] looks great! Quick favor: if you know anyone who could use it, grab the referral app here [Referral link] and share your link. You get $250 for every friend whose project over $1,000 gets installed, no limit.";
+const referralReminder = "Hi [First name], [RepName] from LeafFilter. Hope you're loving your new [Product]! Quick reminder: your referral link pays you $250 for every friend whose project over $1,000 gets installed, no limit. Get the app here: [Referral link]. Fall is when neighbors notice their gutters, so it's a great time to share it.";
 
 test('sold referral texts follow the install date and saved templates', () => {
   const templates = defaultFuTemplates();
@@ -494,14 +494,15 @@ test('sold referral texts follow the install date and saved templates', () => {
   assert.equal(lighting.includes('[First name]'), false);
   assert.equal(lighting.includes('permanent lighting'), true);
   assert.equal(lighting.includes('[Product]'), false);
-  assert.equal(lighting.includes('https://gtrfl.us/TNCz3q'), true);
+  assert.equal(lighting.includes('https://gtrfl.us/TNCz3q'), false);
   assert.equal(lighting.includes('[Referral link]'), false);
   assert.equal(lighting.includes('for every friend whose project over $1,000 gets installed, no limit.'), true);
   const gutters = fillFuMsg(referralInstall, 'Linda Coleman', 'Steve', 'leaffilter');
   assert.equal(gutters.includes('LeafFilter'), true);
   assert.equal(gutters.includes('your new LeafFilter'), true);
   assert.equal(fillFuMsg('Link [Referral link].', 'Linda', 'Steve', 'leaffilter', 'https://example.com/mine'), 'Link https://example.com/mine.');
-  assert.equal(fuReferralLinkValue(''), 'https://gtrfl.us/TNCz3q');
+  assert.equal(fuReferralLinkValue(''), '');
+  assert.equal(fuReferralLinkValue('https://example.com/mine'), 'https://example.com/mine');
   assert.equal(fillFuMsg('Hi [First name].', '   ', 'Steve'), 'Hi.');
 
   assert.equal(html.includes('Referral: after install'), true);
