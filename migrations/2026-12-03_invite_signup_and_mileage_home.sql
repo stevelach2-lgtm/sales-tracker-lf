@@ -24,18 +24,25 @@ alter table public.mileage_settings
 comment on column public.mileage_settings.home_address is
   'This rep''s mileage start and end address. Null until they save one. Never copied from another rep.';
 
+-- The invite flag is written after the insert, in the same transaction.
+-- A deferred trigger reads the row at commit time.
 create or replace function public.enforce_invite_signup()
 returns trigger
 language plpgsql
 security invoker
 set search_path = ''
 as $$
+declare
+  meta jsonb;
 begin
-  if coalesce(new.raw_app_meta_data ->> 'invite_accepted', '') is distinct from 'true' then
+  select u.raw_app_meta_data into meta
+  from auth.users u
+  where u.id = new.id;
+  if coalesce(meta ->> 'invite_accepted', '') is distinct from 'true' then
     raise exception 'Sign up requires an invite code'
       using errcode = '42501';
   end if;
-  return new;
+  return null;
 end;
 $$;
 
@@ -50,7 +57,8 @@ begin
 end $$;
 
 drop trigger if exists enforce_invite_signup on auth.users;
-create trigger enforce_invite_signup
-  before insert on auth.users
+create constraint trigger enforce_invite_signup
+  after insert on auth.users
+  deferrable initially deferred
   for each row
   execute procedure public.enforce_invite_signup();
