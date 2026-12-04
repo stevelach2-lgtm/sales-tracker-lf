@@ -29,6 +29,9 @@ const names = [
   'fuGroupKey',
   'fuAddDays',
   'fuSeasonalDate',
+  'smsAllowedAtHour',
+  'fuEtDateParts',
+  'fuFollowUpOn',
   'fuSchedule',
   'fuReferralSteps',
   'fuReferralPlan',
@@ -146,8 +149,9 @@ test('follow-up [Product] wording is unchanged', () => {
   assert.equal(fillFuMsg('Hi [Name], checking on [Product].', 'Linda Coleman', 'Steve', 'roofline'), 'Hi Linda, checking on permanent lighting.');
   assert.equal(fillFuMsg('Hi [Name], checking on [Product].', 'Linda Coleman', 'Steve', 'leaffilter'), 'Hi Linda, checking on LeafFilter.');
   const saved = defaultFuTemplates();
-  assert.equal(saved.price.leaffilter.day2.includes('[Product]'), true);
-  assert.equal(saved.referral.roofline.referral_install.includes('[Product]'), true);
+  assert.equal(saved.followup.leaffilter.nextday.includes('[Product]'), true);
+  assert.equal(saved.followup.roofline.nextday.includes('[RepName]'), true);
+  assert.equal(saved.followup.leaffilter.nextday.includes('[Name]'), false);
 });
 
 test('pending appointments today or tomorrow are due once, and only with a phone', () => {
@@ -192,10 +196,7 @@ test('pending appointments today or tomorrow are due once, and only with a phone
     install_date: '2026-10-28',
     is_cancelled: false
   }, [{ step_key: 'appt_confirm', sent_on: '2026-10-29' }], '2026-10-29');
-  assert.equal(referralSameDay.group, 'referral');
-  assert.equal(referralSameDay.bucket, 'today');
-  assert.equal(referralSameDay.hold, false);
-  assert.equal(referralSameDay.step.key, 'referral_install');
+  assert.equal(referralSameDay, null);
 
   const nosale = fuPlan({
     status: 'not_sold',
@@ -207,8 +208,8 @@ test('pending appointments today or tomorrow are due once, and only with a phone
     followup_status: 'active',
     is_cancelled: false
   }, [], '2026-10-02');
-  assert.equal(nosale.group, 'price');
-  assert.equal(nosale.step.key, 'day2');
+  assert.equal(nosale.group, 'followup');
+  assert.equal(nosale.step.key, 'nextday');
   assert.equal(nosale.bucket, 'today');
 });
 
@@ -275,7 +276,7 @@ test('Text today lists follow-ups only and leaves confirmations off the card', (
   const listed = fuFollowUpListRows(mixed);
   assert.equal(listed.some(row => row.plan.group === 'confirm'), false);
   assert.equal(html.includes('No-sales, referrals, and appointment confirmations'), false);
-  assert.equal(html.includes('No-sales, referrals · LF '), true);
+  assert.equal(html.includes('No-sale follow-ups · LF '), true);
   assert.equal(html.includes('fuTextTodayShown(due)'), true);
   assert.equal(html.includes('textAppointmentConfirm('), true);
 });
@@ -287,20 +288,23 @@ test('sending a confirmation does not finish the later follow-up sequence', () =
     product: ''
   }), null);
   assert.deepEqual(fuTouchLeadPatch({
-    plan: { group: 'price', step: { key: 'day2', num: 1, total: 4 } },
+    plan: { group: 'followup', step: { key: 'nextday', num: 1, total: 1 } },
     salesDate: '2026-10-01',
     product: 'leaffilter'
   }), {
-    followup_date: '2026-10-08',
-    followup_status: 'active',
-    followup_done: false,
-    followup_stopped_reason: null
+    followup_status: 'completed',
+    followup_stopped_reason: 'completed',
+    followup_done: true,
+    customer_phone: null,
+    followup_phone: null,
+    followup_name: null,
+    phone_hold: false
   });
   const merged = mergeFuTemplates(defaultFuTemplates(), {
     confirm: { appt_confirm: 'Custom [Product] [today/tomorrow]' }
   });
   assert.equal(merged.confirm.appt_confirm, 'Custom [Product] [today/tomorrow]');
-  assert.equal(merged.price.leaffilter.day2, defaultFuTemplates().price.leaffilter.day2);
+  assert.equal(merged.followup.leaffilter.nextday, defaultFuTemplates().followup.leaffilter.nextday);
   assert.equal(html.includes(".in('status', ['not_sold', 'sold', 'pending'])"), true);
   assert.equal(html.includes('Appointment confirmation'), true);
   assert.equal(html.includes('function logFuTouch'), true);

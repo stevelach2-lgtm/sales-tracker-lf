@@ -3275,8 +3275,8 @@
 
         <input type="hidden" id="fuLeadId">
         <div class="fg">
-          <label class="fl">Customer Name</label>
-          <input type="text" class="fi" id="fuName" placeholder="Michael">
+          <label class="fl" style="display:none">Customer Name</label>
+          <input type="text" class="fi" id="fuName" placeholder="Michael" style="display:none">
         </div>
         <div class="fg">
           <label class="fl">Phone Number</label>
@@ -4779,14 +4779,10 @@
     }
 
     function fuGroupKey(label, notes) {
-      const r = String(label || '').toLowerCase().trim();
-      const n = String(notes || '').toLowerCase();
       if (fuNoTextReason(label)) return null;
-      if (r.includes('spouse') || r.includes('wouldn') || r.includes('think about') || r.includes('commit')) return 'decision';
-      if (!r && (n.includes('cancelled before arrival') || n.includes('no show'))) return null;
-      if (r.includes('too much') || r.includes('shop around')) return 'price';
-      if (r.includes('other')) return 'other';
-      return null;
+      const n = String(notes || '').toLowerCase();
+      if (n.includes('cancelled before arrival') || n.includes('no show') || n.includes('no-show') || n.includes('no demo') || n.includes('no one home')) return null;
+      return 'followup';
     }
 
     function fuPhoneOptional(label) {
@@ -4814,26 +4810,46 @@
       return fuAddDays(notBefore, 120);
     }
 
-    function fuSchedule(group, closeDate, product) {
-      if (!group || !closeDate) return [];
-      if (group === 'noshow') {
-        return [
-          { key: 'day1', num: 1, total: 2, date: fuAddDays(closeDate, 1) },
-          { key: 'day7', num: 2, total: 2, date: fuAddDays(closeDate, 7) }
-        ];
+    function fuEtDateParts(date) {
+      const parts = new Intl.DateTimeFormat('en-US', {
+        timeZone: 'America/New_York',
+        year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: 'numeric', hourCycle: 'h23'
+      }).formatToParts(date);
+      const map = {};
+      parts.forEach(p => { if (p.type !== 'literal') map[p.type] = p.value; });
+      let hour = parseInt(map.hour, 10);
+      if (hour === 24) hour = 0;
+      if (!map.year || !map.month || !map.day || isNaN(hour)) return null;
+      return { key: map.year + '-' + map.month + '-' + map.day, hour: hour };
+    }
+
+    // One text about 24 hours after the appointment. A time that lands in the
+    // 9 PM–8 AM Eastern quiet window waits until the next morning the window opens.
+    function fuFollowUpOn(closeDate, appointmentAt) {
+      if (appointmentAt) {
+        const d = new Date(appointmentAt);
+        if (!isNaN(d.getTime())) {
+          const plus = new Date(d.getTime() + 24 * 60 * 60 * 1000);
+          const et = fuEtDateParts(plus);
+          if (et) {
+            if (!smsAllowedAtHour(et.hour) && et.hour >= 21) return fuAddDays(et.key, 1);
+            return et.key;
+          }
+        }
       }
-      const day30 = fuAddDays(closeDate, 30);
-      return [
-        { key: 'day2', num: 1, total: 4, date: fuAddDays(closeDate, 1) },
-        { key: 'day7', num: 2, total: 4, date: fuAddDays(closeDate, 7) },
-        { key: 'day30', num: 3, total: 4, date: day30 },
-        { key: 'seasonal', num: 4, total: 4, date: fuSeasonalDate(product, fuAddDays(day30, 1)) }
-      ];
+      return fuAddDays(closeDate, 1);
+    }
+
+    function fuSchedule(group, closeDate, product, appointmentAt) {
+      if (!group) return [];
+      const date = fuFollowUpOn(closeDate, appointmentAt);
+      if (!date) return [];
+      return [{ key: 'nextday', num: 1, total: 1, date: date }];
     }
 
     const FU_STEP_NAMES = {
-      day1: 'Day 1', day2: 'Day 1', day7: 'Day 7', day30: 'Day 30', seasonal: 'Seasonal',
-      referral_install: 'Referral: after install', referral_reminder: 'Referral: reminder',
+      nextday: 'Next day',
       appt_confirm: 'Appointment confirmation'
     };
 
@@ -5131,7 +5147,7 @@
 
     function fuPlan(lead, touches, today, blocked, names) {
       if (lead && lead.status === 'pending') return fuConfirmPlan(lead, touches, today, blocked, names);
-      if (lead && lead.status === 'sold') return fuReferralPlan(lead, touches, today, blocked, names);
+      if (lead && lead.status === 'sold') return null;
       if (!lead || lead.status !== 'not_sold' || lead.is_cancelled) return null;
       const reason = lead.reasonLabel || '';
       if (fuNoTextReason(reason)) return null;
@@ -5143,9 +5159,9 @@
         return { bucket: 'done', group: group, stoppedReason: fuIsDoNotText(lead) ? 'Do not text' : (lead.followup_stopped_reason || 'completed') };
       }
       const sent = (Array.isArray(touches) ? touches : []).filter(t => !(t && t.step_key === 'appt_confirm'));
-      if (sent.length >= 5) return { bucket: 'done', group: group, stoppedReason: 'completed' };
-      if (!lead.sales_date) return null;
-      const steps = fuSchedule(group, lead.sales_date, lead.product || 'leaffilter');
+      if (sent.length >= 1) return { bucket: 'done', group: group, stoppedReason: 'completed' };
+      if (!lead.sales_date && !lead.appointment_at) return null;
+      const steps = fuSchedule(group, lead.sales_date, lead.product || 'leaffilter', lead.appointment_at);
       const sentKeys = {};
       sent.forEach(t => { if (t && t.step_key) sentKeys[t.step_key] = true; });
       const sentToday = sent.some(t => t && t.sent_on === today);
@@ -5249,18 +5265,19 @@
       const step = row && row.plan && row.plan.step;
       if (!step) return null;
       if (row.plan.group === 'confirm' || step.key === 'appt_confirm') return null;
-      const steps = row.plan.group === 'referral'
-        ? fuReferralSteps({
-          status: 'sold',
-          sales_date: row.salesDate,
-          install_date: row.installDate,
-          referral_backfill_on: row.referralBackfillOn
-        })
-        : fuSchedule(row.plan.group, row.salesDate, row.product);
+      const steps = fuSchedule(row.plan.group, row.salesDate, row.product, row.appointmentAt);
       const next = steps.find(s => s.num > step.num);
       return next
         ? { followup_date: next.date, followup_status: 'active', followup_done: false, followup_stopped_reason: null }
-        : { followup_status: 'completed', followup_stopped_reason: 'completed', followup_done: true };
+        : {
+          followup_status: 'completed',
+          followup_stopped_reason: 'completed',
+          followup_done: true,
+          customer_phone: null,
+          followup_phone: null,
+          followup_name: null,
+          phone_hold: false
+        };
     }
 
     function fuProductKey(product) {
@@ -5268,67 +5285,11 @@
     }
 
     function defaultFuTemplates() {
-      const opt = FU_OPT_OUT;
-      const sign = '– [RepName]';
-      const t = (body) => body + '\n' + sign;
-      const referralInstall = "Hi [First name], it's [RepName] from LeafFilter. How did the install go? I hope your new [Product] looks great! Quick favor: if you know anyone who could use it, grab the referral app here [Referral link] and share your link. You get $250 for every friend whose project over $1,000 gets installed, no limit.";
-      const referralReminder = "Hi [First name], [RepName] from LeafFilter. Hope you're loving your new [Product]! Quick reminder: your referral link pays you $250 for every friend whose project over $1,000 gets installed, no limit. Get the app here: [Referral link]. Fall is when neighbors notice their gutters, so it's a great time to share it.";
+      const noSale = "Hi, it's [RepName] from [Product], just following up on the quote I gave you yesterday. I've got an open install slot coming up if you want to lock in that pricing. Any questions, just text me back.";
       return {
-        price: {
-          leaffilter: {
-            day2: t("Hi [Name], it's [RepName] from [Product]. Thanks for letting me show you the gutter guards. I know the price was more than you wanted to spend. I'm happy to answer questions or walk through the quote again if that helps. " + opt),
-            day7: t("Hi [Name], [RepName] again. Just checking whether you had any questions about the [Product] quote. If the price still doesn't work, that's okay — I won't keep bugging you."),
-            day30: t("Hi [Name], it's [RepName]. It's been about a month since I quoted the [Product]. If gutter cleaning is still on your mind, I can come back out. If not, no worries at all."),
-            seasonal: t("Hi [Name], it's [RepName] from [Product]. Leaves are starting to fall, so I wanted to check in once in case the gutters are on your list this season. Happy to take another look if you want. If not, I'll leave you be.")
-          },
-          roofline: {
-            day2: t("Hi [Name], it's [RepName]. Thanks for looking at the permanent roofline lighting with me. I know the price was the hard part. I'm glad to answer questions or go over the quote again if that helps. " + opt),
-            day7: t("Hi [Name], [RepName] again. Any questions on the lighting quote? If the price still isn't a fit, that's fine — just tell me and I'll stop."),
-            day30: t("Hi [Name], it's [RepName]. About a month ago I quoted permanent LED lighting for your roofline. If you still want to talk it through, I'm around. If not, no problem."),
-            seasonal: t("Hi [Name], it's [RepName]. Early October is when a lot of folks think about Halloween and holiday lights. If you still want the permanent roofline lighting, I can come back out. If not, I'll leave it here.")
-          }
-        },
-        decision: {
-          leaffilter: {
-            day2: t("Hi [Name], it's [RepName] from [Product]. I know you wanted time to think it over, or to talk it through with your spouse. I'm happy to come back when you're both home, or just answer questions by text. " + opt),
-            day7: t("Hi [Name], [RepName] checking in. Did you and your spouse get a chance to talk about the [Product]? I can swing back by if that would help you decide. No rush."),
-            day30: t("Hi [Name], it's [RepName]. It's been about a month since we looked at [Product] for your gutters. If you're still thinking about it, I'm here. If you've decided to pass, just say so."),
-            seasonal: t("Hi [Name], it's [RepName] from [Product]. Leaf season is here, so I wanted to check once more in case you and your spouse are ready to look at the gutters again. If the timing is still off, no worries.")
-          },
-          roofline: {
-            day2: t("Hi [Name], it's [RepName]. I know you wanted time to think about the permanent roofline lighting, or to go over it with your spouse. I can come back when you're both there, or answer questions here. " + opt),
-            day7: t("Hi [Name], [RepName] again. Any update after you had a chance to think about the lighting, or talk it over at home? Happy to stop back by."),
-            day30: t("Hi [Name], it's [RepName]. About a month since I showed you the roofline lighting. If you still want to look at it, just text me. If you've decided no, that's completely fine."),
-            seasonal: t("Hi [Name], it's [RepName]. With Halloween and the holidays coming up, I wanted to check once on the permanent lighting. If you want me to come back out, say the word. If not, I won't keep following up.")
-          }
-        },
-        other: {
-          leaffilter: {
-            day2: t("Hi [Name], it's [RepName] from [Product]. I know you had other projects going on when I stopped by. Whenever the gutters move up the list, I'm happy to come back. " + opt),
-            day7: t("Hi [Name], [RepName] again. Just a quick check-in on the [Product] quote in case the other projects have settled down. No rush at all."),
-            day30: t("Hi [Name], it's [RepName]. It's been about a month. If the other work is done and you want to look at the gutters again, I can come by. If not, no problem."),
-            seasonal: t("Hi [Name], it's [RepName] from [Product]. Leaves are coming down, so I thought I'd check once in case now is a better time for the gutter guards. If you're still tied up with other projects, I'll leave you be.")
-          },
-          roofline: {
-            day2: t("Hi [Name], it's [RepName]. I know other projects were in the way when we looked at the permanent roofline lighting. When you're ready, I can come back. " + opt),
-            day7: t("Hi [Name], [RepName] checking in. Have the other projects calmed down enough to take another look at the lighting? No pressure if not."),
-            day30: t("Hi [Name], it's [RepName]. About a month since we talked about the roofline lighting. If the timing is better now, I'm glad to stop by. If not, that's okay."),
-            seasonal: t("Hi [Name], it's [RepName]. Early October is a natural time for roofline lighting, with Halloween and the holidays ahead. If you want me to come back out, just reply. If other projects still come first, no worries.")
-          }
-        },
-        noshow: {
-          leaffilter: {
-            day1: t("Hi [Name], it's [RepName] from [Product]. Sorry I missed you — want to reschedule? I can come back and show you the gutter guards when it's a better time. " + opt),
-            day7: t("Hi [Name], [RepName] again. I missed you last week for the [Product] appointment. If you still want to reschedule, text me a day that works. If not, I'll close it out.")
-          },
-          roofline: {
-            day1: t("Hi [Name], it's [RepName]. Sorry I missed you — want to reschedule? I was there to show the permanent roofline lighting. " + opt),
-            day7: t("Hi [Name], [RepName] again. Still happy to reschedule the lighting visit if you want. If now isn't a good time, just let me know and I won't keep texting.")
-          }
-        },
-        referral: {
-          leaffilter: { referral_install: referralInstall, referral_reminder: referralReminder },
-          roofline: { referral_install: referralInstall, referral_reminder: referralReminder }
+        followup: {
+          leaffilter: { nextday: noSale },
+          roofline: { nextday: noSale }
         },
         confirm: {
           appt_confirm: "Hi [First name], this is [RepName] with LeafFilter, confirming your [Product] appointment [today/tomorrow] at [time] at [address]. If possible, please have all homeowners present. Looking forward to meeting you!",
@@ -5353,11 +5314,7 @@
     };
 
     const FU_EDITOR_GROUPS = [
-      { key: 'price', title: 'Price — Too much / Shop around', steps: ['day2', 'day7', 'day30', 'seasonal'] },
-      { key: 'decision', title: "Decision — Spouse not home / Wouldn't commit / Think about", steps: ['day2', 'day7', 'day30', 'seasonal'] },
-      { key: 'other', title: 'Other — Other Projects / Other', steps: ['day2', 'day7', 'day30', 'seasonal'] },
-      { key: 'noshow', title: 'No show / No one home', steps: ['day1', 'day7'] },
-      { key: 'referral', title: 'Sold — referral ask', steps: ['referral_install', 'referral_reminder'] }
+      { key: 'followup', title: 'No-sale follow-up, about 24 hours later', steps: ['nextday'] }
     ];
 
     // Previous step-1 texts. Used only to notice a customized cc_fu_msgs value. Not shown.
@@ -5420,6 +5377,7 @@
     }
 
     function migrateCcFuMsgs(base) {
+      return null;
       let raw = null;
       try { raw = JSON.parse(localStorage.getItem('cc_fu_msgs') || 'null'); } catch (e) { raw = null; }
       if (!raw || typeof raw !== 'object' || raw.price) return null;
@@ -5523,11 +5481,11 @@
       const person = leadPersonName(lead);
       return {
         id: lead.id,
-        name: person || 'Customer',
-        smsName: person,
+        name: isConfirm ? (person || 'Appointment') : resultListLabel(lead),
+        smsName: isConfirm ? person : '',
         phone: leadPhoneDigits(lead),
-        reason: isConfirm ? 'Appointment' : (plan.group === 'referral' ? 'Sold' : (reason || 'No reason')),
-        address: lead.customer_address || '',
+        reason: isConfirm ? 'Appointment' : (reason || 'No reason'),
+        address: isConfirm ? (lead.customer_address || '') : '',
         notes: lead.notes || '',
         product: isConfirm ? (lead.product || '') : leadProductKey(lead.product),
         appointmentAt: lead.appointment_at || '',
@@ -5610,13 +5568,13 @@
       try {
         const cached = JSON.parse(localStorage.getItem('cc_fu_templates') || 'null');
         rememberReferralLink(cached);
-        if (cached && cached.price) FU_TEMPLATES = mergeFuTemplates(defaults, cached);
+        if (cached && (cached.followup || cached.confirm || cached.price)) FU_TEMPLATES = mergeFuTemplates(defaults, cached);
       } catch (e) {}
       let remote = null;
       try {
         if (sb && _userId) {
           const { data, error } = await sb.from('followup_templates').select('templates').eq('user_id', _userId).maybeSingle();
-          if (!error && data && data.templates && data.templates.price) remote = data.templates;
+          if (!error && data && data.templates && (data.templates.followup || data.templates.confirm || data.templates.price)) remote = data.templates;
         }
       } catch (e) {}
       if (remote) {
@@ -5855,11 +5813,9 @@
       const date = document.getElementById('fuDate').value;
       if (!leadId) return;
       const patch = {
-        followup_name: name || null,
-        followup_phone: phone || null,
-        customer_phone: phone || null
+        customer_phone: phone || null,
+        phone_hold: !!phone
       };
-      if (name) patch.customer_name = name;
       if (date) patch.followup_date = date;
       const { error } = await sb.from('leads').update(patch).eq('id', leadId);
       if (error) { toast('Save failed', 'err'); return; }
@@ -5897,8 +5853,13 @@
       const patch = fuTouchLeadPatch(row);
       if (!patch) return true;
       let upd = await sb.from('leads').update(patch).eq('id', row.id);
+      if (upd.error && /phone_hold/i.test(upd.error.message || '')) {
+        const withoutHold = Object.assign({}, patch);
+        delete withoutHold.phone_hold;
+        upd = await sb.from('leads').update(withoutHold).eq('id', row.id);
+      }
       if (upd.error && /followup_status|followup_stopped_reason/i.test(upd.error.message || '')) {
-        const slim = { followup_done: !!patch.followup_done };
+        const slim = { followup_done: !!patch.followup_done, customer_phone: null, followup_phone: null, followup_name: null };
         if (patch.followup_date) slim.followup_date = patch.followup_date;
         await sb.from('leads').update(slim).eq('id', row.id);
       }
@@ -5938,7 +5899,8 @@
         openSmsComposer(phone, msg);
         if (logged && row.plan.group === 'confirm') markApptConfirmSent(row.id);
         if (logged && row.plan.step) {
-          showSmsUndo(row.id, row.plan.step.key, row.plan.group === 'confirm' || row.plan.step.key === 'appt_confirm');
+          const confirmText = row.plan.group === 'confirm' || row.plan.step.key === 'appt_confirm';
+          showSmsUndo(row.id, row.plan.step.key, confirmText, confirmText ? '' : String(row.phone || ''), row.plan.date || '');
         }
         refreshFuViews();
       } finally {
@@ -5955,8 +5917,8 @@
     let smsUndo = null;
     let smsUndoTimer = null;
 
-    function showSmsUndo(leadId, stepKey, confirm) {
-      smsUndo = { id: leadId, stepKey: stepKey, confirm: !!confirm };
+    function showSmsUndo(leadId, stepKey, confirm, phone, dueDate) {
+      smsUndo = { id: leadId, stepKey: stepKey, confirm: !!confirm, phone: phone || '', dueDate: dueDate || '' };
       const bar = document.getElementById('smsUndoBar');
       const msg = document.getElementById('smsUndoMsg');
       if (msg) msg.textContent = 'Text app opened. Undo if you did not send it.';
@@ -5978,6 +5940,16 @@
       if (!undo || !undo.id) return;
       try {
         if (sb) await sb.from('followup_touches').delete().eq('lead_id', undo.id).eq('step_key', undo.stepKey);
+        if (!undo.confirm && undo.phone && sb) {
+          await sb.from('leads').update({
+            customer_phone: undo.phone,
+            phone_hold: true,
+            followup_status: 'active',
+            followup_done: false,
+            followup_stopped_reason: null,
+            followup_date: undo.dueDate || null
+          }).eq('id', undo.id);
+        }
       } catch (e) {}
       if (undo.confirm && _apptConfirmTouches) delete _apptConfirmTouches[undo.id];
       try { renderAppointments(); } catch (e) {}
@@ -6025,7 +5997,9 @@
       }
       if (!row) { toast('Open a follow-up first', 'err'); return; }
       if (phone) {
-        sb.from('leads').update({ customer_phone: document.getElementById('fuPhone').value.trim(), followup_phone: document.getElementById('fuPhone').value.trim(), followup_name: name || null }).eq('id', leadId);
+        const keep = { customer_phone: document.getElementById('fuPhone').value.trim() };
+        if (!row.plan || row.plan.group === 'confirm') keep.followup_phone = keep.customer_phone;
+        sb.from('leads').update(keep).eq('id', leadId);
       }
       await sendFollowUpRow(row, msg);
     }
@@ -6127,11 +6101,19 @@
       const stoppedReason = fuNoTextReason(reasonLabel);
       const group = fuGroupKey(reasonLabel, notes);
       const patch = {
-        followup_name: name || null,
-        followup_phone: phone || null,
+        customer_name: null,
+        customer_address: null,
+        followup_name: null,
+        followup_phone: null,
+        lat: null,
+        lng: null,
+        sf_opportunity_name: null,
         followup_done: false
       };
-      if (phone) patch.customer_phone = phone;
+      const dropPhone = () => {
+        patch.customer_phone = null;
+        patch.phone_hold = false;
+      };
       const finish = () => {
         if (opts && opts.dontText && patch.followup_status !== 'stopped') {
           const stop = fuDontTextPatch();
@@ -6139,26 +6121,28 @@
           patch.followup_stopped_reason = stop.followup_stopped_reason;
           patch.followup_done = stop.followup_done;
           patch.followup_date = null;
+          dropPhone();
         }
         return patch;
       };
-      if (stoppedReason) {
+      if (stoppedReason || !group) {
         patch.followup_date = null;
-        patch.followup_status = 'stopped';
-        patch.followup_stopped_reason = stoppedReason;
-        patch.followup_done = true;
+        patch.followup_status = stoppedReason ? 'stopped' : null;
+        patch.followup_stopped_reason = stoppedReason || null;
+        patch.followup_done = !!stoppedReason;
+        dropPhone();
         return finish();
       }
-      if (!group) {
-        patch.followup_date = null;
-        patch.followup_status = null;
-        patch.followup_stopped_reason = null;
-        return finish();
-      }
-      const first = fuSchedule(group, closeDate, product)[0];
+      const first = fuSchedule(group, closeDate, product, opts && opts.appointmentAt)[0];
       patch.followup_date = first ? first.date : null;
       patch.followup_status = 'active';
       patch.followup_stopped_reason = null;
+      if (phone) {
+        patch.customer_phone = phone;
+        patch.phone_hold = true;
+      } else {
+        dropPhone();
+      }
       return finish();
     }
 
@@ -6282,7 +6266,7 @@
       el.innerHTML = '<div style="background:#FFFBEB;border:1.5px solid #FDE68A;border-radius:14px;padding:12px 14px">'
         + '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">'
         + '<div style="min-width:0"><div style="font-size:13px;font-weight:800;color:#92400E">Texts to send</div>'
-        + '<div style="font-size:11px;color:#B45309">No-sales, referrals · LF ' + dueLf + ' · LTG ' + dueLtg + '</div></div>'
+        + '<div style="font-size:11px;color:#B45309">No-sale follow-ups · LF ' + dueLf + ' · LTG ' + dueLtg + '</div></div>'
         + '<div style="display:flex;align-items:center;gap:8px">'
         + '<button type="button" onclick="openFollowUps()" style="background:transparent;border:none;color:#92400E;font-family:\'Inter\',sans-serif;font-size:11px;font-weight:800;cursor:pointer">See all</button>'
         + '<div style="background:#F59E0B;color:#fff;font-size:12px;font-weight:900;padding:4px 10px;border-radius:20px">' + due.length + '</div>'
@@ -6306,7 +6290,7 @@
       });
       const total = groups.overdue.length + groups.today.length + groups.upcoming.length + groups.done.length;
       if (!total) {
-        list.innerHTML = '<div style="text-align:center;padding:30px;color:var(--muted);font-size:13px">No follow-ups yet.<br><span style="font-size:11px;opacity:.7">A no-sale, or a sold job once it has an install date, shows up here on its own.</span></div>';
+        list.innerHTML = '<div style="text-align:center;padding:30px;color:var(--muted);font-size:13px">No follow-ups yet.<br><span style="font-size:11px;opacity:.7">An eligible no-sale shows up here about 24 hours after the appointment.</span></div>';
         return;
       }
       const open = smsWindowOpen();
@@ -6561,6 +6545,41 @@
       return true;
     }
 
+    function resultWhenLabel(lead) {
+      if (!lead) return '';
+      if (lead.appointment_at) {
+        const d = new Date(lead.appointment_at);
+        if (!isNaN(d.getTime())) {
+          return new Intl.DateTimeFormat('en-US', {
+            timeZone: 'America/New_York',
+            weekday: 'short', month: 'short', day: 'numeric',
+            hour: 'numeric', minute: '2-digit'
+          }).format(d);
+        }
+      }
+      const sales = lead.sales_date ? String(lead.sales_date).slice(0, 10) : '';
+      if (/^\d{4}-\d{2}-\d{2}$/.test(sales)) {
+        return new Date(sales + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+      }
+      return '';
+    }
+
+    function resultListLabel(lead) {
+      const when = resultWhenLabel(lead);
+      const job = baseJobNum(lead && lead.job_number);
+      const bits = [];
+      if (when) bits.push(when);
+      if (job) bits.push('Job #' + job);
+      return bits.join(' · ') || 'Appointment';
+    }
+
+    async function captureMileageBeforeWipe(dateKey, extraLead) {
+      try {
+        if (!dateKey) return;
+        await refreshMileageDay(dateKey, { extraLead: extraLead });
+      } catch (e) {}
+    }
+
     function scheduleEditedMileage(previousDate, salesDate) {
       const next = leadMileageDay({ appointment_at: editMileageApptAt, sales_date: salesDate });
       if (previousDate) scheduleMileageRecalc(previousDate);
@@ -6599,12 +6618,19 @@
           commission_percentage: optionalAmount(document.getElementById('commPct').value),
           commission_paid: isPaid,
           notes: document.getElementById('soldNotes').value.trim() || null,
-          followup_name: contact.name,
-          followup_phone: contact.phone,
+          followup_name: null,
+          followup_phone: null,
+          followup_status: 'stopped',
+          followup_stopped_reason: 'sold',
+          followup_done: true,
           lead_id: document.getElementById('calLeadId').value || null,
-          customer_name: document.getElementById('calCustName').value || null,
-          customer_address: document.getElementById('calCustAddr').value || null,
-          customer_phone: document.getElementById('calCustPhone').value || null,
+          customer_name: null,
+          customer_address: null,
+          customer_phone: null,
+          phone_hold: false,
+          lat: null,
+          lng: null,
+          sf_opportunity_name: null,
           lead_code: document.getElementById('calLeadCode').value || null
         };
         const quoted = quotePayloadFromCalc();
@@ -6615,6 +6641,17 @@
         const quotingAppt = activeAppointment;
         const restore = quotingAppt ? pendingRestorePayload(quotingAppt) : null;
         const mileageDate = mileageDayFromClose(quotingAppt, payload);
+        const keptAddress = (quotingAppt && quotingAppt.customer_address) || (document.getElementById('calCustAddr') && document.getElementById('calCustAddr').value) || '';
+        if (!quotingAppt && !payload.id) payload.id = mileageNewId();
+        await captureMileageBeforeWipe(mileageDate, Object.assign({}, quotingAppt || {}, {
+          id: quotingAppt ? quotingAppt.id : payload.id,
+          status: 'sold',
+          customer_address: keptAddress,
+          appointment_at: quotingAppt && quotingAppt.appointment_at,
+          sales_date: payload.sales_date,
+          job_number: payload.job_number,
+          notes: payload.notes
+        }));
         const writeSold = (row) => quotingAppt
           ? sb.from('leads').update(row).eq('id', quotingAppt.id).eq('status', 'pending').select().single()
           : sb.from('leads').insert(row).select().single();
@@ -6631,7 +6668,6 @@
           lastUndo = { mode: 'delete', id: data.id, mileageDate };
         }
         lastId = data.id;
-        saveLocationForLead(data.id, document.getElementById('calCustAddr').value || null);
 
         showUndo(quotingAppt
           ? 'Sale of $' + amt.toLocaleString() + ' saved on the appointment'
@@ -6660,29 +6696,37 @@
         const reasonLabelNow = (reasons.find(r => String(r.id) === String(selReason)) || {}).label || '';
         const product = requireResultProduct();
         if (!product) return;
-        const enroll = fuEnrollPatch(reasonLabelNow, notes, nsDate || todayEtKey(), product, contact.fuPhone, contact.fuName, dontTextLogOpt());
-        const payload = {
+        const quotingApptEarly = activeAppointment;
+        const enroll = fuEnrollPatch(reasonLabelNow, notes, nsDate || todayEtKey(), product, contact.fuPhone, contact.fuName, Object.assign({ appointmentAt: quotingApptEarly && quotingApptEarly.appointment_at }, dontTextLogOpt()));
+        const payload = Object.assign({
           status: 'not_sold',
           reason_id: selReason,
           product: product,
           notes: notes || null,
           sales_date: nsDate,
-          sale_amount: contact.leftAt,
-          followup_date: enroll.followup_date,
-          followup_name: enroll.followup_name,
-          followup_phone: enroll.followup_phone,
-          followup_done: enroll.followup_done,
-          followup_status: enroll.followup_status,
-          followup_stopped_reason: enroll.followup_stopped_reason
-        };
+          sale_amount: contact.leftAt
+        }, enroll);
 
         const quotingAppt = activeAppointment;
         const restore = quotingAppt ? pendingRestorePayload(quotingAppt) : null;
         const mileageDate = mileageDayFromClose(quotingAppt, payload);
+        const keptAddress = (quotingAppt && quotingAppt.customer_address) || '';
+        if (!quotingAppt && !payload.id) payload.id = mileageNewId();
+        await captureMileageBeforeWipe(mileageDate, Object.assign({}, quotingAppt || {}, {
+          id: quotingAppt ? quotingAppt.id : payload.id,
+          status: 'not_sold',
+          customer_address: keptAddress,
+          appointment_at: quotingAppt && quotingAppt.appointment_at,
+          sales_date: payload.sales_date,
+          notes: payload.notes,
+          drove_there: payload.drove_there
+        }));
         const writeNs = (row) => quotingAppt
           ? sb.from('leads').update(row).eq('id', quotingAppt.id).eq('status', 'pending').select().single()
           : sb.from('leads').insert(row).select().single();
-        const { data, error } = await writeNs(payload);
+        const savedNs = await writeLeadTolerant(writeNs, payload);
+        const data = savedNs.data;
+        const error = savedNs.error;
         if (error) { toast('Error saving lead', 'err'); return; }
         if (quotingAppt) {
           lastUndo = { mode: 'revert', id: quotingAppt.id, restore, mileageDate };
@@ -6691,7 +6735,6 @@
           lastUndo = { mode: 'delete', id: data.id, mileageDate };
         }
         lastId = data.id;
-        saveGPSForLead(data.id);
         if (dontTextLogOpt().dontText) {
           try {
             await stopOtherTextsForCustomer({
@@ -6889,6 +6932,8 @@
     }
 
     function exportKML() {
+      toast('Map export is off so customer locations are not written to a file.', 'err');
+      return;
       const leads = window._currentHistLeads || [];
       const withLoc = leads.filter(l => l.lat && l.lng && l.status !== 'pending');
       if (withLoc.length === 0) {
@@ -6985,9 +7030,10 @@
         const textsOff = leadSmsSuppressed(l, dntPhones) || fuNameSuppressed(l, dntNames);
         const skipFollowupText = textsOff || (!sold && !!fuNoTextReason(l.not_sold_reasons?.label || ''));
         // Top-right: show sales_date
-        const displayDate = l.sales_date
-          ? new Date(l.sales_date + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
-          : '—';
+        const displayDate = resultWhenLabel(l)
+          || (l.sales_date
+            ? new Date(l.sales_date + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+            : '—');
         const noteRaw = ((l.notes || '').split('\n').map(s => s.trim()).filter(Boolean)[0]) || '';
         const noteLine = escHtml(noteRaw);
         const notesHtml = escHtml(l.notes || '').replace(/\n/g, '<br>');
@@ -7010,11 +7056,7 @@
           ? buildSmsHref(custPhone, buildInstallCheckMsg(custName))
           : '';
         const installSmsHrefAttr = installSmsHref.replace(/&/g, '&amp;');
-        const installCheckControl = textsOff || !installComplete
-          ? ''
-          : installSmsHref
-            ? `<a href="${installSmsHrefAttr}" data-no-card-toggle onclick="event.stopPropagation()" style="${installCheckStyle}">📱 How did the install go?</a>`
-            : `<button data-no-card-toggle onclick="event.stopPropagation(); sendInstallCheckSMS(${JSON.stringify(custPhone)}, ${JSON.stringify(custName)}, ${JSON.stringify(l.id)})" style="${installCheckStyle}">📱 How did the install go?</button>`;
+        const installCheckControl = '';
         return `
     <div class="hcard ${sold ? 'sold' : 'ns'}">
       <div class="hcard-ico" onclick="openLeadEdit('${l.id}')" style="cursor:pointer">${sold ? '✅' : '❌'}</div>
@@ -7029,7 +7071,6 @@
         <div class="hcard-main ${sold ? 'g' : ''}">${main}</div>
         ${tags.length ? '<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:3px">' + tags.join('') + '</div>' : ''}
         ${sold && l.retail_percentage ? `<div style="font-size:11px;color:var(--text);margin-top:4px">Retail: <strong>${parseFloat(l.retail_percentage).toFixed(1)}%</strong> &nbsp; Comm: <strong>${parseFloat(l.commission_percentage || 0).toFixed(1)}%</strong></div>` : ''}
-        ${l.customer_address ? `<div class="hcard-note">${mapsDirLink(l.customer_address)}</div>` : ''}
         ${l.followup_date && !skipFollowupText ? `<div style="font-size:9px;font-weight:700;background:#D1FAE5;color:#065F46;border-radius:4px;padding:1px 6px;display:inline-block;margin-top:3px">📞 Follow-up: ${new Date(l.followup_date + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</div>` : ''}
         ${sub.length ? `<div class="hcard-note">${sub.join(' · ')}</div>` : (noteLine ? `<div class="hcard-note">${noteLine}</div>` : '')}
         <div class="hcard-detail">
@@ -7042,8 +7083,7 @@
       </div>
       <div style="display:flex;flex-direction:column;gap:4px;align-items:center">
         <button class="edit-btn" onclick="openLeadEdit('${l.id}')">✏️</button>
-        ${textsOff || !installComplete ? '' : (installSmsHref ? `<a class="edit-btn" href="${installSmsHrefAttr}" data-no-card-toggle onclick="event.stopPropagation()" style="font-size:12px;text-decoration:none" title="How did install go?">🛠️</a>` : `<button class="edit-btn" data-no-card-toggle onclick="event.stopPropagation(); sendInstallCheckSMS(${JSON.stringify(custPhone)}, ${JSON.stringify(custName)}, ${JSON.stringify(l.id)})" style="font-size:12px" title="How did install go?">🛠️</button>`)}
-        ${textsOff ? '' : (sold ? `<button class="edit-btn" onclick="event.stopPropagation(); sendReviewSMS()" style="font-size:12px" title="Request Google Review">⭐</button>` : (skipFollowupText ? '' : `<button class="edit-btn" data-id="${l.id}" data-reason="${escHtml(l.not_sold_reasons?.label || '')}" data-name="${escHtml(custName)}" data-phone="${escHtml(custPhone)}" data-notes="${escHtml(l.notes || '')}" data-product="${escHtml(l.product || 'leaffilter')}" onclick="event.stopPropagation(); openFuFromBtn(this)" style="font-size:12px" title="Text follow-up">📞</button>`))}
+        ${textsOff || sold || skipFollowupText ? '' : `<button class="edit-btn" data-id="${l.id}" data-reason="${escHtml(l.not_sold_reasons?.label || '')}" data-name="" data-phone="${escHtml(custPhone)}" data-notes="${escHtml(l.notes || '')}" data-product="${escHtml(l.product || 'leaffilter')}" onclick="event.stopPropagation(); openFuFromBtn(this)" style="font-size:12px" title="Text follow-up">📞</button>`}
       </div>
     </div>`;
 
@@ -7202,7 +7242,7 @@
 
     // Unknown footage/quote_items (and other optional columns) are dropped and the write is retried.
     async function writeLeadTolerant(writeFn, payload, extraCols) {
-      const optional = ['footage', 'quote_items', 'par_price', 'retail_price', 'followup_status', 'followup_stopped_reason', 'drove_there'].concat(extraCols || []);
+      const optional = ['footage', 'quote_items', 'par_price', 'retail_price', 'followup_status', 'followup_stopped_reason', 'drove_there', 'phone_hold', 'sf_opportunity_name'].concat(extraCols || []);
       let row = Object.assign({}, payload);
       let result = await writeFn(row);
       for (let n = 0; result && result.error && n < optional.length; n++) {
@@ -7233,7 +7273,7 @@
       const prodEl = document.getElementById('esSoldProductRead');
       const retEl = document.getElementById('esSoldRetailRead');
       const ftEl = document.getElementById('esSoldFootageRead');
-      if (addrEl) addrEl.innerHTML = esCustomerAddress ? mapsDirLink(esCustomerAddress) : '';
+      if (addrEl) addrEl.textContent = resultListLabel(window._editLead || {});
       if (prodEl) prodEl.textContent = 'Product: ' + productReadLabel(esProduct);
       const retail = parseFloat(document.getElementById('esSoldRetail')?.value) || parseFloat(document.getElementById('esNsRetail')?.value) || 0;
       if (retEl) retEl.textContent = retail > 0 ? 'Retail: $' + moneyLabel(retail) : '';
@@ -7272,17 +7312,19 @@
       esInitialStatus = l.status;
       esStatus = l.status;
       esFollowupStoppedReason = l.followup_stopped_reason || '';
-      esCustomerAddress = l.customer_address || null;
+      esCustomerAddress = null;
       const esAddrRow = document.getElementById('esAddressRow');
       if (esAddrRow) {
-        if (esCustomerAddress) {
-          esAddrRow.style.display = 'block';
-          esAddrRow.innerHTML = mapsDirLink(esCustomerAddress);
-        } else {
-          esAddrRow.style.display = 'none';
-          esAddrRow.innerHTML = '';
-        }
+        esAddrRow.style.display = 'block';
+        esAddrRow.textContent = resultListLabel(l);
       }
+      ['esSoldCustName', 'esSoldCustPhone', 'esNsFuName', 'esNsFuPhone'].forEach(id => {
+        const field = document.getElementById(id);
+        if (!field) return;
+        field.value = '';
+        const wrap = field.closest('div');
+        if (wrap) wrap.style.display = 'none';
+      });
       esOriginalNsDate = l.sales_date || null;
       esSetStatus(l.status);
 
@@ -7327,20 +7369,10 @@
       if (soldRetailEl) soldRetailEl.value = l.retail_price || '';
       esCalcPar();
 
-      const personName = l.customer_name || l.followup_name || '';
-      const personPhone = l.customer_phone || l.followup_phone || '';
       if (l.status === 'not_sold') {
-        document.getElementById('esNsFuName').value = personName;
-        document.getElementById('esNsFuPhone').value = personPhone;
         document.getElementById('esNsFuDate').value = l.followup_date || '';
         document.getElementById('esNsFuDone').checked = !!l.followup_done;
-        document.getElementById('esSoldCustName').value = '';
-        document.getElementById('esSoldCustPhone').value = '';
       } else {
-        document.getElementById('esSoldCustName').value = personName;
-        document.getElementById('esSoldCustPhone').value = personPhone;
-        document.getElementById('esNsFuName').value = '';
-        document.getElementById('esNsFuPhone').value = '';
         document.getElementById('esNsFuDate').value = '';
         document.getElementById('esNsFuDone').checked = false;
       }
@@ -7368,14 +7400,9 @@
       const leftAt = document.getElementById('esNsLeftAt').value;
       const retail = document.getElementById('esNsRetail').value;
       const footage = document.getElementById('esNsFootage') ? document.getElementById('esNsFootage').value : '';
-      const name = (document.getElementById('esNsFuName').value || '').trim() || (esCustomerNameLoaded || '').trim();
-      const phone = (document.getElementById('esNsFuPhone').value || '').trim() || (esCustomerPhoneLoaded || '').trim();
-
       esSetStatus('sold');
 
       if (leftAt) document.getElementById('esSaleAmt').value = leftAt;
-      document.getElementById('esSoldCustName').value = name;
-      document.getElementById('esSoldCustPhone').value = phone;
       const soldRetailEl = document.getElementById('esSoldRetail');
       if (soldRetailEl) soldRetailEl.value = retail || '';
 
@@ -7493,10 +7520,11 @@
         payload.is_cancelled = esCancelled;
         payload.is_btd = esBtd;
         payload.reason_id = null;
-        payload.followup_name = contact.name;
-        payload.followup_phone = contact.phone;
-        if (contact.phone) payload.customer_phone = contact.phone;
-        if (contact.name) payload.customer_name = contact.name;
+        if (window._editLead && window._editLead.phone_hold) {
+          payload.customer_phone = null;
+          payload.followup_phone = null;
+          payload.phone_hold = false;
+        }
         if (!esCancelled && !esBtd && (!esFollowupStoppedReason || esFollowupStoppedReason === 'sold')) {
           payload.followup_status = 'stopped';
           payload.followup_stopped_reason = 'sold';
@@ -7537,10 +7565,11 @@
         const editReason = reasons.find(r => String(r.id) === String(esSelReason))?.label || '';
         const doneChecked = document.getElementById('esNsFuDone').checked;
         const stoppedReason = fuNoTextReason(editReason);
-        payload.followup_phone = contact.fuPhone || null;
-        payload.followup_name = contact.fuName || null;
-        if (contact.fuPhone) payload.customer_phone = contact.fuPhone;
-        if (contact.fuName) payload.customer_name = contact.fuName;
+        if (window._editLead && window._editLead.phone_hold && (doneChecked || stoppedReason)) {
+          payload.customer_phone = null;
+          payload.followup_phone = null;
+          payload.phone_hold = false;
+        }
         if (esFollowupStoppedReason === 'Do not text') {
           const stop = fuDontTextPatch();
           payload.followup_done = stop.followup_done;
@@ -7581,7 +7610,6 @@
         if (error) { toast('Error saving', 'err'); console.error(error); return; }
         toast('Lead updated ✓', 'ok');
         document.getElementById('editOverlay').classList.remove('open');
-        if (esCustomerAddress) saveLocationForLead(editLeadId, esCustomerAddress);
         scheduleEditedMileage(editMileageDate, payload.sales_date);
         editLeadId = null;
         if (document.getElementById('n-hist').classList.contains('active')) {
@@ -7611,7 +7639,6 @@
       }
       toast('Lead updated ✓', 'ok');
       document.getElementById('editOverlay').classList.remove('open');
-      if (esCustomerAddress) saveLocationForLead(editLeadId, esCustomerAddress);
       scheduleEditedMileage(editMileageDate, payload.sales_date);
       editLeadId = null;
       // Refresh whichever tab is currently active
@@ -7819,7 +7846,7 @@
 
       // Fetch all unpaid sold leads with install dates — exclude cancelled.
       // is_funded is optional until the additive migration is applied.
-      const commBaseCols = 'id,job_number,install_date,sales_date,commission_amount,commission_paid,sale_amount,is_cancelled,is_btd,pay_push_weeks,product';
+      const commBaseCols = 'id,job_number,install_date,sales_date,appointment_at,commission_amount,commission_paid,sale_amount,is_cancelled,is_btd,pay_push_weeks,product';
       const commQuery = (cols) => sb
         .from('leads')
         .select(cols)
@@ -7914,6 +7941,7 @@
         <span style="font-size:13px;color:var(--muted);line-height:1.5">${fmtInstall(j.install_date)}${fmtSalesDate(j.sales_date) ? `<br><span style="font-size:10px;color:#9CA3AF">Sold ${fmtSalesDate(j.sales_date)}</span>` : ''}</span>
         <span>
           <span onclick="openLeadEdit('${j.id}')" style="font-size:13px;font-weight:700;color:${fundedColor || 'var(--green-dark)'};text-decoration:underline;text-underline-offset:2px;cursor:pointer">${j.job_number || '<span style="color:var(--muted);font-weight:400;text-decoration:none">tap to edit</span>'}</span>
+          <div style="font-size:10px;color:var(--muted);margin-top:2px">${escHtml(productReadLabel(j.product))}${j.appointment_at ? ' · ' + escHtml(resultWhenLabel(j)) : ''}</div>
           ${pushWeeks > 0
             ? `<div style="font-size:9px;font-weight:700;color:#9333EA;margin-top:2px">⏭️ Pushed +${pushWeeks} cycle${pushWeeks > 1 ? 's' : ''} &nbsp;<span onclick="pushCommCycle('${j.id}',${pushWeeks},'${j.install_date}')" style="text-decoration:underline;cursor:pointer;color:#9333EA;font-weight:700">push again</span> &nbsp;<span onclick="resetCommPush('${j.id}')" style="text-decoration:underline;cursor:pointer;color:var(--muted);font-weight:600">undo</span></div>`
             : `<div style="margin-top:2px"><span onclick="pushCommCycle('${j.id}',${pushWeeks},'${j.install_date}')" style="font-size:9px;font-weight:700;color:#9333EA;text-decoration:underline;cursor:pointer">⏭️ Push to next cycle</span></div>`}
@@ -8549,8 +8577,7 @@
       addTravelField('fuRunningLateTemplate', 'Running late', 'running_late');
       container.appendChild(confirmBox);
       const stepNames = {
-        day1: 'Day 1 — sorry I missed you', day2: 'Day 1', day7: 'Day 7', day30: 'Day 30', seasonal: 'Seasonal',
-        referral_install: 'Referral: after install', referral_reminder: 'Referral: reminder'
+        nextday: 'About 24 hours later'
       };
       ['leaffilter', 'roofline'].forEach(product => {
         const head = document.createElement('div');
@@ -8908,7 +8935,8 @@
       const checks = [
         { ok: leftAt > 0, msg: 'Enter last price given', el: leftAtEl || soldAtEl }
       ];
-      if (!optionalPhone) {
+      const phoneHidden = !!(fuPhoneEl && (fuPhoneEl.style.display === 'none' || (fuPhoneEl.parentElement && fuPhoneEl.parentElement.style.display === 'none')));
+      if (!optionalPhone && !phoneHidden) {
         checks.push({ ok: fuPhone.length >= 10, msg: 'Enter a phone number', el: fuPhoneEl });
       }
 
@@ -9117,7 +9145,8 @@
         const reasonLabelNow = reasons.find(r => r.id === selCcReason)?.label || '';
         const product = requireResultProduct();
         if (!product) return;
-        const enroll = fuEnrollPatch(reasonLabelNow, notes, closeDate, product, personPhone, personName || calName, dontTextLogOpt());
+        const quotingAppt = activeAppointment;
+        const enroll = fuEnrollPatch(reasonLabelNow, notes, closeDate, product, personPhone, personName || calName, Object.assign({ appointmentAt: quotingAppt && quotingAppt.appointment_at }, dontTextLogOpt()));
         
         const quoteRef = buildQuoteRefLine({ retail: retailVal, leftAt: contact.leftAt, footage: quoted.footage });
         const payload = {
@@ -9132,17 +9161,21 @@
           footage: quoted.footage,
           quote_items: quoted.items.length ? quoted.items : null,
           lead_id: document.getElementById('calLeadId').value || null,
-          customer_name: calName || personName || null,
-          customer_address: document.getElementById('calCustAddr').value || null,
-          customer_phone: personPhone || null,
           lead_code: document.getElementById('calLeadCode').value || null
         };
         Object.assign(payload, enroll);
-        payload.customer_name = calName || personName || null;
-        payload.customer_phone = personPhone || null;
-        const quotingAppt = activeAppointment;
         const restore = quotingAppt ? pendingRestorePayload(quotingAppt) : null;
         const mileageDate = mileageDayFromClose(quotingAppt, payload);
+        const keptAddress = (quotingAppt && quotingAppt.customer_address) || (document.getElementById('calCustAddr') && document.getElementById('calCustAddr').value) || '';
+        if (!quotingAppt && !payload.id) payload.id = mileageNewId();
+        await captureMileageBeforeWipe(mileageDate, Object.assign({}, quotingAppt || {}, {
+          id: quotingAppt ? quotingAppt.id : payload.id,
+          status: 'not_sold',
+          customer_address: keptAddress,
+          appointment_at: quotingAppt && quotingAppt.appointment_at,
+          sales_date: payload.sales_date,
+          notes: payload.notes
+        }));
         const writeNs = (row) => quotingAppt
           ? sb.from('leads').update(row).eq('id', quotingAppt.id).eq('status', 'pending').select().single()
           : sb.from('leads').insert(row).select().single();
@@ -9159,7 +9192,6 @@
           lastUndo = { mode: 'delete', id: data.id, mileageDate };
         }
         lastId = data.id;
-        saveLocationForLead(data.id, document.getElementById('calCustAddr').value || null);
         scheduleMileageRecalc(mileageDate);
 
         if (dontTextLogOpt().dontText) {
@@ -10626,22 +10658,16 @@
 
     function rehashSearchClause(q) {
       const raw = String(q || '').trim();
-      const phone = raw.replace(/\D/g, '');
-      const phoneLike = phone.length >= 7 && phone.length >= raw.replace(/[\s().+-]/g, '').length;
-      if (phoneLike) {
-        const last7 = phone.slice(-7);
-        return 'customer_phone.ilike.%' + last7 + '%,followup_phone.ilike.%' + last7 + '%';
-      }
       const token = raw.replace(/[%,()"\\]/g, ' ').replace(/\s+/g, ' ').trim();
       if (token.length < 2) return '';
       const needsQuote = /[\s,]/.test(token);
       const like = needsQuote ? '"%' + token + '%"' : '%' + token + '%';
       const eq = needsQuote ? '"' + token + '"' : token;
-      return 'lead_id.eq.' + eq + ',customer_name.ilike.' + like + ',followup_name.ilike.' + like;
+      return 'lead_id.eq.' + eq + ',job_number.ilike.' + like;
     }
 
     function rehashRowName(row) {
-      return (row && (row.customer_name || row.followup_name)) || '';
+      return resultListLabel(row);
     }
 
     function applyRehashQuoteFields(row) {
@@ -10694,18 +10720,16 @@
           rr.style.display = 'block';
           return;
         }
-        const fullCols = 'id,status,lead_id,customer_name,followup_name,customer_address,customer_phone,lead_code,product,retail_price,sale_amount,footage,notes,quote_items';
-        const slimCols = 'id,status,lead_id,customer_name,followup_name,customer_address,customer_phone,lead_code,product,retail_price,sale_amount,notes';
+        const fullCols = 'id,status,lead_id,job_number,appointment_at,sales_date,lead_code,product,retail_price,sale_amount,footage,notes,quote_items';
+        const slimCols = 'id,status,lead_id,job_number,appointment_at,sales_date,lead_code,product,retail_price,sale_amount,notes';
         const run = (cols) => sb.from('leads').select(cols).neq('status', 'pending').or(clause).limit(8);
         let { data, error } = await run(fullCols);
         if (error && /footage|quote_items/i.test(error.message || '')) {
           ({ data, error } = await run(slimCols));
         }
-        if (error && /followup_name|followup_phone/i.test(error.message || '')) {
-          const phone = q.replace(/\D/g, '');
-          const fallback = phone.length >= 7
-            ? sb.from('leads').select(slimCols).neq('status', 'pending').ilike('customer_phone', '%' + phone.slice(-7) + '%').limit(8)
-            : sb.from('leads').select(slimCols).neq('status', 'pending').or('lead_id.eq.' + q.replace(/[%,()]/g, '') + ',customer_name.ilike.%' + q.replace(/[%,()]/g, '') + '%').limit(8);
+        if (error && /job_number|appointment_at/i.test(error.message || '')) {
+          const safe = q.replace(/[%,()]/g, '');
+          const fallback = sb.from('leads').select(slimCols).neq('status', 'pending').or('lead_id.eq.' + safe + ',job_number.ilike.%' + safe + '%').limit(8);
           ({ data, error } = await fallback);
         }
         if (error || !data || !data.length) {
@@ -10716,11 +10740,14 @@
         }
         _rehashHits = data;
         rr.innerHTML = data.map((r, i) => {
-          const name = rehashRowName(r) || 'Customer';
-          const statusNote = r.status === 'not_sold' ? ' · Not sold — open this lead' : (r.status === 'sold' ? ' · Sold' : '');
+          const name = rehashRowName(r);
+          const amount = r.status === 'sold' && r.sale_amount != null && r.sale_amount !== ''
+            ? ' · $' + Number(r.sale_amount).toLocaleString('en-US', { maximumFractionDigits: 0 })
+            : '';
+          const statusNote = (r.status === 'not_sold' ? 'Not sold' : 'Sold') + ' · ' + productReadLabel(r.product) + amount;
           return `<div onclick="rehashPick(${i})" style="padding:10px 12px;border-bottom:1px solid var(--border);cursor:pointer">
             <div style="font-size:13px;font-weight:700;color:var(--text)">${escHtml(name)}</div>
-            <div style="font-size:11px;color:var(--muted)">${mapsDirLink(r.customer_address)}${r.customer_address && r.lead_id ? ' · ' : ''}${r.lead_id ? 'ID: ' + escHtml(r.lead_id) : ''}${statusNote}</div>
+            <div style="font-size:11px;color:var(--muted)">${escHtml(statusNote)}${r.lead_id ? ' · ID: ' + escHtml(r.lead_id) : ''}</div>
           </div>`;
         }).join('');
         rr.style.display = 'block';
@@ -10750,30 +10777,26 @@
         rehashPick(_rehashHits.indexOf(row));
         return;
       }
-      const custName = rehashRowName(row) || name || '';
-      const custPhone = row.customer_phone || row.followup_phone || phone || '';
-      const custAddr = row.customer_address || address || '';
+      const custName = rehashRowName(row);
       const custLeadId = row.lead_id || '';
       const custCode = row.lead_code || leadCode || '';
 
       document.getElementById('calLeadId').value   = custLeadId;
-      document.getElementById('calCustName').value  = custName;
-      document.getElementById('calCustAddr').value  = custAddr;
-      document.getElementById('calCustPhone').value = custPhone;
+      document.getElementById('calCustName').value  = '';
+      document.getElementById('calCustAddr').value  = '';
+      document.getElementById('calCustPhone').value = '';
       document.getElementById('calLeadCode').value  = custCode;
 
       const sn = document.getElementById('soldCustName');
       const sp = document.getElementById('soldCustPhone');
-      if (sn) sn.value = custName;
-      if (sp) sp.value = custPhone;
-      document.querySelectorAll('[id="ccNotFuName"]').forEach(el => { if (!el.value) el.value = custName; });
-      document.querySelectorAll('[id="ccNotFuPhone"]').forEach(el => { if (!el.value) el.value = custPhone; });
+      if (sn) sn.value = '';
+      if (sp) sp.value = '';
 
       const banner = document.getElementById('ccCalBanner');
       if (banner) {
         banner.style.display = 'block';
         document.getElementById('ccCalBannerName').textContent = custName + ' (Rehash)';
-        setMapsAddressEl(document.getElementById('ccCalBannerAddr'), custAddr);
+        setMapsAddressEl(document.getElementById('ccCalBannerAddr'), '');
         document.getElementById('ccCalBannerMeta').textContent = [custCode ? 'Code: ' + custCode : ''].filter(Boolean).join(' · ');
         const leadIdBadge = document.getElementById('ccCalBannerLeadId');
         if (leadIdBadge) {
@@ -10955,8 +10978,14 @@
       return a || n;
     }
 
+    function mileageStopAddress(lead, previousStop) {
+      const live = String((lead && lead.customer_address) || '').trim();
+      if (live) return live;
+      return String((previousStop && previousStop.address) || '').trim();
+    }
+
     function mileageLeadName(lead) {
-      return String(lead.customer_name || lead.followup_name || 'Stop').trim() || 'Stop';
+      return resultListLabel(lead);
     }
 
     function mileageLeadTag(lead) {
@@ -11243,8 +11272,8 @@
       const start = etLocalInputToIso(dateKey + 'T00:00');
       const end = etLocalInputToIso(mileageNextDateKey(dateKey) + 'T00:00');
       if (!start || !end || !sb) return { leads: [], error: new Error('bad date') };
-      const withFlag = 'id,status,customer_name,customer_address,followup_name,appointment_at,created_at,sales_date,drove_there,notes';
-      const noFlag = 'id,status,customer_name,customer_address,followup_name,appointment_at,created_at,sales_date,notes';
+      const withFlag = 'id,status,customer_address,appointment_at,created_at,sales_date,job_number,drove_there,notes';
+      const noFlag = 'id,status,customer_address,appointment_at,created_at,sales_date,job_number,notes';
       async function run(cols) {
         const sales = await sb.from('leads').select(cols).in('status', ['sold', 'not_sold']).eq('sales_date', dateKey);
         if (sales.error) return sales;
@@ -11318,7 +11347,19 @@
         }
         const fetched = await mileageFetchLeads(dateKey);
         if (fetched.error) throw fetched.error;
-        const leads = fetched.leads;
+        let leads = fetched.leads;
+        const extraLead = opts && opts.extraLead;
+        if (extraLead && extraLead.id && leadMileageDay(extraLead) === dateKey) {
+          const idx = leads.findIndex(l => l.id === extraLead.id);
+          if (idx >= 0) leads[idx] = Object.assign({}, leads[idx], extraLead);
+          else leads.push(extraLead);
+          leads = leads.slice().sort((a, b) => {
+            const ta = new Date(a.appointment_at || a.created_at || 0).getTime();
+            const tb = new Date(b.appointment_at || b.created_at || 0).getTime();
+            if (ta !== tb) return ta - tb;
+            return String(a.id).localeCompare(String(b.id));
+          });
+        }
         const existing = await mileageFetchLog(dateKey);
         const excluded = new Set(asIdList(existing && existing.excluded_stop_ids));
         const included = new Set(asIdList(existing && existing.included_stop_ids));
@@ -11337,10 +11378,14 @@
         const known = new Set(leads.map(l => l.id));
         excluded.forEach(id => { if (!known.has(id)) excluded.delete(id); });
         included.forEach(id => { if (!known.has(id)) included.delete(id); });
+        const prevStops = {};
+        ((existing && existing.stops) || []).forEach(stop => {
+          if (stop && stop.lead_id) prevStops[stop.lead_id] = stop;
+        });
         const stops = leads.map(lead => ({
           lead_id: lead.id,
           name: mileageLeadName(lead),
-          address: String(lead.customer_address || '').trim(),
+          address: mileageStopAddress(lead, prevStops[lead.id]),
           included: mileageStopIncluded(lead, excluded, included),
           sort_at: lead.appointment_at || lead.created_at || null,
           tag: mileageLeadTag(lead),
@@ -12146,7 +12191,7 @@
       const close = apptDateKey(appt.appointment_at) || todayEtKey();
       const typedPhone = (document.getElementById('driveQuestionPhone')?.value || '').trim();
       const phone = typedPhone || appt.customer_phone || '';
-      const enroll = fuEnrollPatch('No show', noteLine, close, noShowProduct, phone, appt.customer_name || '');
+      const enroll = fuEnrollPatch('No show', noteLine, close, noShowProduct, phone, appt.customer_name || '', { appointmentAt: appt.appointment_at });
       const payload = {
         status: 'not_sold',
         product: noShowProduct,
@@ -12161,15 +12206,21 @@
         drove_there: !!droveThere
       };
       Object.assign(payload, enroll);
-      if (phone) payload.customer_phone = phone;
       try {
+        const mileageDateEarly = mileageDayFromClose(appt, payload);
+        await captureMileageBeforeWipe(mileageDateEarly, Object.assign({}, appt, {
+          status: 'not_sold',
+          customer_address: appt.customer_address || '',
+          notes: payload.notes,
+          drove_there: payload.drove_there
+        }));
         let result = await sb.from('leads').update(payload).eq('id', id).eq('status', 'pending').select('id');
         let attempt = payload;
         for (let n = 0; result.error && n < 3; n++) {
           const msg = result.error.message || '';
           const next = Object.assign({}, attempt);
           let stripped = false;
-          ['drove_there', 'followup_status', 'followup_stopped_reason'].forEach(col => {
+          ['drove_there', 'followup_status', 'followup_stopped_reason', 'phone_hold', 'sf_opportunity_name'].forEach(col => {
             if (new RegExp(col, 'i').test(msg) && Object.prototype.hasOwnProperty.call(next, col)) {
               delete next[col];
               stripped = true;

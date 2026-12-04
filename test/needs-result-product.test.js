@@ -116,7 +116,9 @@ test('Needs result Sold opens the sale form on the appointment product and saves
   assert.equal(saved.product, 'leaffilter');
   assert.equal(saved.sale_amount, 4000);
   assert.equal(saved.job_number, '441');
-  assert.equal(saved.customer_name, 'Pat Miles');
+  assert.equal(saved.customer_name, null);
+  assert.equal(saved.customer_address, null);
+  assert.equal(saved.customer_phone, null);
 });
 
 test('Needs result No sale opens the not-sold form with the product choice and saves Lighting', async () => {
@@ -146,7 +148,9 @@ test('Needs result No sale opens the not-sold form with the product choice and s
   assert.equal(saved.sale_amount, 2800);
   assert.equal(saved.reason_id, 'reason-price');
   assert.match(saved.notes, /wants lighting later/);
-  assert.equal(saved.customer_name, 'Sam Blank');
+  assert.equal(saved.customer_name, null);
+  assert.equal(saved.customer_phone, '8565550144');
+  assert.equal(saved.phone_hold, true);
 });
 
 test('Needs result No show opens the drive prompt on the appointment product and saves the choice', async () => {
@@ -173,5 +177,6 @@ test('Needs result No show opens the drive prompt on the appointment product and
   assert.equal(saved.drove_there, true);
   assert.match(saved.notes, /No show/);
   assert.match(saved.notes, /Gate code 4/);
-  assert.equal(saved.customer_phone, '8565550144');
+  assert.equal(saved.customer_phone, null);
+  assert.equal(saved.customer_name, null);
 });

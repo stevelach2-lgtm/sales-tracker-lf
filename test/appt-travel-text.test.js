@@ -151,7 +151,7 @@ describe('text any of today\'s pending appointments', { concurrency: false }, ()
     assert.equal(merged.confirm.appt_confirm, 'Custom confirm');
     assert.equal(merged.confirm.on_my_way, 'Way [First name] [minutes]');
     assert.equal(merged.confirm.running_late, 'Late [First name] [minutes]');
-    assert.equal(merged.price.leaffilter.day2, defaults.price.leaffilter.day2);
+    assert.equal(merged.followup.leaffilter.nextday, defaults.followup.leaffilter.nextday);
 
     const partial = window.mergeFuTemplates(defaults, { confirm: { appt_confirm: 'Only confirm' } });
     assert.equal(partial.confirm.appt_confirm, 'Only confirm');
@@ -410,7 +410,7 @@ describe('text any of today\'s pending appointments', { concurrency: false }, ()
       { id: 'morning', appointment_at: iso(today, '08:00'), status: 'pending' }
     ]);
     assert.deepEqual(rows.map(row => row.id), ['morning', 'afternoon']);
-    const now = new Date();
+    const now = new Date(window.etLocalInputToIso(today + 'T10:30'));
     assert.equal(window.V2.needsResultMark(rows[0], now), true);
     assert.equal(window.V2.currentDayAppointment(rows, now).id, 'afternoon');
   });
