@@ -2729,18 +2729,18 @@
             <span id="overageIcon" style="font-size:12px; transition:transform .3s; transform:rotate(0deg)">▼</span>
           </div>
           <div id="overageSection" style="display:none">
-            <div class="s-sub" style="margin-bottom:12px">One percentage per product. It sets only the quote opening price: retail × (1 + this %). Commission does not use it. A sale at or above par pays 8% of par plus 40% of the dollars above par. Par stays 65% of retail. Dollars above par are the sold price minus the $500 admin fee, minus any finance charge, minus par. Each saved sale keeps the commission already stored on it.</div>
+            <div class="s-sub" style="margin-bottom:12px">One percentage per product. It sets only the quote opening price: (retail + the $500 admin fee) × (1 + this %). Commission does not use it. A sale at or above par pays 8% of par plus 40% of the dollars above par. Par stays 65% of retail. Dollars above par are the sold price minus the $500 admin fee, minus any finance charge, minus par. Each saved sale keeps the commission already stored on it.</div>
             <div style="margin-bottom:12px">
               <label class="fl">LeafFilter overage (%)</label>
               <input type="number" class="fi" id="overageLf" placeholder="40" inputmode="decimal" min="0" max="100" step="0.1"
                 onchange="saveOveragePct('leaffilter', this.value)">
-              <div style="font-size:11px;color:var(--muted);margin-top:3px">LeafFilter opening-price markup only. 40% until you change it. It does not change commission.</div>
+              <div style="font-size:11px;color:var(--muted);margin-top:3px">LeafFilter opening-price markup only, applied to retail plus the $500 admin fee. 40% until you change it. It does not change commission.</div>
             </div>
             <div style="margin-bottom:4px">
               <label class="fl">Lighting overage (%)</label>
               <input type="number" class="fi" id="overageLtg" placeholder="40" inputmode="decimal" min="0" max="100" step="0.1"
                 onchange="saveOveragePct('roofline', this.value)">
-              <div style="font-size:11px;color:var(--muted);margin-top:3px">Lighting opening-price markup only. 40% until you change it. It does not change commission.</div>
+              <div style="font-size:11px;color:var(--muted);margin-top:3px">Lighting opening-price markup only, applied to retail plus the $500 admin fee. 40% until you change it. It does not change commission.</div>
             </div>
           </div>
         </div>
@@ -2964,7 +2964,7 @@
           <div id="qcOverageChk" style="width:20px;height:20px;border:2px solid var(--border);border-radius:5px;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:900;transition:.15s"></div>
           <div>
             <div style="font-size:12px;font-weight:700;color:var(--text)">Include Overage Markup</div>
-            <div id="qcOverageHint" style="font-size:10px;color:var(--muted)">Apply this product's overage % to the opening price</div>
+            <div id="qcOverageHint" style="font-size:10px;color:var(--muted)">Apply this product's overage % to retail plus the $500 admin fee</div>
           </div>
         </button>
         <!-- Min-to-PAR indicator -->
@@ -8650,7 +8650,8 @@
 
     // At/above par: 8% of par (65% of retail) plus a fixed 40% of
     // (sold − $500 admin − finance − par). The per-product overage percent is
-    // the opening-price markup in calcQuote and is not a commission rate.
+    // the opening-price markup in calcQuote, applied to retail plus ADMIN_FEE,
+    // and is not a commission rate.
     // Under par keeps the flat tiers.
     function saleCommission({ retail, sold, financeRatePct }) {
       const retailN = parseFloat(retail) || 0;
@@ -9184,8 +9185,10 @@
     // QUOTE CALCULATOR
     // ─────────────────────────────────────────
     let qcAdminIncluded = true;
-    let qcAdminInOpening = false;
     let qcOverageEnabled = true;
+    // Same $500 admin fee already added on the PAR + ADMIN card.
+    // Opening price always includes it. The retired cc_admin_in_opening flag does not.
+    const ADMIN_FEE = 500;
 
     // openQuoteCalc() is the public entry point used by buttons elsewhere in the app
     // (header Quote button, calendar lead rows, rehash lookup, etc). It just navigates
@@ -9666,7 +9669,6 @@
       // attached. Hold onto it and put it back after the reset.
       const keepAppt = activeAppointment;
       qcAdminIncluded = localStorage.getItem('cc_admin_default') !== 'false';
-      qcAdminInOpening = localStorage.getItem('cc_admin_in_opening') === 'true';
       _qcProduct = 'leaffilter';
       _resultProduct = 'leaffilter';
       qcLoadPriceList();
@@ -9837,11 +9839,12 @@
       const productName = _resultProduct === 'roofline' ? 'Lighting' : 'LeafFilter';
       const pctLabel = formatOveragePct(openingPct) + '%';
       const par = retail * 0.65;
-      const parPlusAdmin = par + 500;
-      const adminAdd = qcAdminInOpening ? 500 : 0;
+      const parPlusAdmin = par + ADMIN_FEE;
+      // OPENING PRICE = (retail + ADMIN_FEE) × (1 + overage%).
+      // With the markup unchecked, the overage is 0 and the price is retail + ADMIN_FEE.
       const openingPrice = qcOverageEnabled
-        ? retail * (1 + openingPct / 100) + adminAdd
-        : retail + adminAdd;
+        ? (retail + ADMIN_FEE) * (1 + openingPct / 100)
+        : (retail + ADMIN_FEE);
 
       const openingLabelEl = document.getElementById('qcOpeningLabel');
       if (openingLabelEl) {
@@ -9852,11 +9855,11 @@
       const overageHint = document.getElementById('qcOverageHint');
       if (overageHint) {
         overageHint.textContent = qcOverageEnabled
-          ? `${productName} opening price includes ${pctLabel} over retail`
-          : `${productName} ${pctLabel} overage is not included in this opening price`;
+          ? `${productName} opening price includes ${pctLabel} on retail + $${ADMIN_FEE} admin`
+          : `${productName} ${pctLabel} overage is not included in this opening price. Retail + $${ADMIN_FEE} admin is included.`;
       }
       document.getElementById('qcOpening').textContent = retail > 0 ? fmt(openingPrice) : '$0.00';
-      const retailLine = `retail ${fmt(retail)}${adminAdd ? ' + $500 admin' : ''}`;
+      const retailLine = `retail ${fmt(retail)} + $${ADMIN_FEE} admin`;
       document.getElementById('qcOpeningPct').textContent = retail > 0
         ? (qcOverageEnabled && openingPct > 0
           ? `${productName} overage ${pctLabel} · ${retailLine}`
@@ -9910,7 +9913,7 @@
       // Min-to-PAR indicator
       const minParBox = document.getElementById('qcMinParBox');
       if (retail > 0) {
-        const adminAmt = qcAdminIncluded ? 500 : 0;
+        const adminAmt = qcAdminIncluded ? ADMIN_FEE : 0;
         const minParPrice = planRate > 0 ? (par + adminAmt) / (1 - planRate / 100) : (par + adminAmt);
         minParBox.style.display = '';
         const gap = openingPrice - minParPrice;
@@ -9919,7 +9922,7 @@
           minParBox.innerHTML = `✅ Opening is ${fmt(gap)} above PAR min of ${fmt(minParPrice)}`;
         } else {
           minParBox.style.cssText = 'display:;border-radius:10px;padding:8px 12px;font-size:12px;font-weight:700;line-height:1.6;background:#FEF2F2;border:1.5px solid #FCA5A5;color:#991B1B';
-          minParBox.innerHTML = `⚠️ Min to hit PAR: ${fmt(minParPrice)}${adminAmt ? ' (incl. $500 admin)' : ''}${planRate > 0 ? ' + finance' : ''}`;
+          minParBox.innerHTML = `⚠️ Min to hit PAR: ${fmt(minParPrice)}${adminAmt ? ` (incl. $${ADMIN_FEE} admin)` : ''}${planRate > 0 ? ' + finance' : ''}`;
         }
       } else {
         minParBox.style.display = 'none';
