@@ -1,4 +1,6 @@
-// Hourly backup for the follow-up phone wipe. Vercel Cron calls this.
+// Daily backup for the follow-up phone wipe. Vercel Cron calls this once a day
+// (Hobby plans only allow a daily cron). The database trigger on
+// followup_touches is what actually clears the phone when a text is logged.
 // The database trigger on followup_touches is what actually clears the phone
 // when a text is logged. This route only calls sweep_followup_phones, which
 // updates rows with phone_hold = true that already have a sent follow-up.
