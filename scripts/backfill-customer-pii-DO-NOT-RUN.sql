@@ -1,0 +1,35 @@
+-- DO NOT RUN THIS AS PART OF A DEPLOY.
+--
+-- One-time backfill for leads that were already sold or not sold before
+-- the customer PII retention trigger existed. The app hides name, address,
+-- and phone on result lists without this script. Run it only if Steve
+-- decides the old rows themselves should be cleared.
+--
+-- It does not touch pending appointments. Those still need a name, address,
+-- and phone until a result is logged.
+-- It does not touch mileage_log. Miles already stored stay stored.
+--
+-- Preview (safe, read-only) before running the update:
+--
+--   select status, count(*)
+--   from public.leads
+--   where status in ('sold', 'not_sold')
+--     and (
+--       customer_name is not null or customer_address is not null
+--       or customer_phone is not null or followup_name is not null
+--       or followup_phone is not null or lat is not null or lng is not null
+--       or sf_opportunity_name is not null
+--     )
+--   group by status;
+
+-- update public.leads
+-- set customer_name = null,
+--     customer_address = null,
+--     customer_phone = null,
+--     followup_name = null,
+--     followup_phone = null,
+--     lat = null,
+--     lng = null,
+--     sf_opportunity_name = null,
+--     phone_hold = false
+-- where status in ('sold', 'not_sold');

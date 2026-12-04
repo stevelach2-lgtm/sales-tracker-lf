@@ -113,11 +113,13 @@ test('quote note line includes Footage: X ft', () => {
   assert.equal(line, '📊 Retail: $8,000.00 | Par: $5,200.00 | Left at: $4,500.00 | Footage: 120 ft');
 });
 
-test('rehash search matches a customer name when lead id is empty', () => {
+test('rehash search matches a job number and does not search customer name or phone', () => {
   const clause = window.rehashSearchClause('Linda');
-  assert.match(clause, /customer_name\.ilike\.%Linda%/);
+  assert.match(clause, /job_number\.ilike\.%Linda%/);
   assert.match(clause, /lead_id\.eq\.Linda/);
-  assert.equal(window.rehashSearchClause('555-123-4567').includes('customer_phone.ilike.%1234567%'), true);
+  assert.equal(clause.includes('customer_name'), false);
+  assert.equal(clause.includes('customer_phone'), false);
+  assert.equal(window.rehashSearchClause('555-123-4567').includes('customer_phone'), false);
 });
 
 test('converting a not-sold lead shows the quote and saves that same row', async () => {
@@ -132,10 +134,11 @@ test('converting a not-sold lead shows the quote and saves that same row', async
     await window.openLeadEdit(lead.id);
     window.convertRehash();
 
-    assert.equal(document.getElementById('esSoldCustName').value, 'Linda Coleman');
-    assert.equal(document.getElementById('esSoldCustPhone').value, '555-123-4567');
+    assert.equal(document.getElementById('esSoldCustName').value, '');
+    assert.equal(document.getElementById('esSoldCustPhone').value, '');
     assert.equal(document.getElementById('esSaleAmt').value, '4500');
-    assert.match(document.getElementById('esSoldAddrRead').textContent, /10 Main St, Medford, NJ/);
+    assert.doesNotMatch(document.getElementById('esSoldAddrRead').textContent, /10 Main St/);
+    assert.match(document.getElementById('esSoldAddrRead').textContent, /Oct 1/);
     assert.match(document.getElementById('esSoldProductRead').textContent, /LeafFilter/);
     assert.match(document.getElementById('esSoldFootageRead').textContent, /Footage: 120 ft/);
     assert.match(document.getElementById('esSoldRetailRead').textContent, /\$8,000\.00/);
@@ -148,8 +151,8 @@ test('converting a not-sold lead shows the quote and saves that same row', async
       nameEl: document.getElementById('esSoldCustName'),
       phoneEl: document.getElementById('esSoldCustPhone')
     });
-    assert.equal(contact.name, 'Linda Coleman');
-    assert.equal(contact.phone, '5551234567');
+    assert.equal(contact.name, '');
+    assert.equal(contact.phone, '');
 
     toasts.length = 0;
     await window.saveLeadEdit();
@@ -161,8 +164,8 @@ test('converting a not-sold lead shows the quote and saves that same row', async
     assert.equal(saved.payload.status, 'sold');
     assert.equal(saved.payload.lead_type, 'rehash');
     assert.equal(saved.payload.reason_id, null);
-    assert.equal(saved.payload.customer_name, 'Linda Coleman');
-    assert.equal(saved.payload.customer_phone, '5551234567');
+    assert.equal(saved.payload.customer_name, undefined);
+    assert.equal(saved.payload.customer_phone, undefined);
     assert.equal(saved.payload.sale_amount, 4500);
     assert.equal(saved.payload.footage, 120);
     assert.equal(saved.payload.retail_price, 8000);
@@ -175,14 +178,14 @@ test('converting a not-sold lead shows the quote and saves that same row', async
     document.getElementById('esNsFuName').value = '';
     document.getElementById('esNsFuPhone').value = '';
     window.convertRehash();
-    assert.equal(document.getElementById('esSoldCustName').value, 'Linda Coleman');
-    assert.equal(document.getElementById('esSoldCustPhone').value, '555-123-4567');
+    assert.equal(document.getElementById('esSoldCustName').value, '');
+    assert.equal(document.getElementById('esSoldCustPhone').value, '');
     const fallbackContact = window.validateSoldContact({
       nameEl: document.getElementById('esSoldCustName'),
       phoneEl: document.getElementById('esSoldCustPhone')
     });
-    assert.equal(fallbackContact.name, 'Linda Coleman');
-    assert.equal(fallbackContact.phone, '5551234567');
+    assert.equal(fallbackContact.name, '');
+    assert.equal(fallbackContact.phone, '');
     assert.equal(fallback.inserts.length, 0);
 
     const degraded = installSb({
@@ -201,25 +204,27 @@ test('converting a not-sold lead shows the quote and saves that same row', async
     assert.equal(slim.status, 'sold');
     assert.equal(slim.lead_type, 'rehash');
     assert.equal(slim.reason_id, null);
-    assert.equal(slim.customer_name, 'Linda Coleman');
+    assert.equal(slim.customer_name, undefined);
     assert.equal(Object.prototype.hasOwnProperty.call(slim, 'footage'), false);
     assert.equal(Object.prototype.hasOwnProperty.call(slim, 'quote_items'), false);
     assert.equal(toasts.some(t => t.type === 'err'), false);
 
     const picked = installSb({
       onSelect(state) {
-        if (state.or && state.or.includes('customer_name.ilike.%Linda%')) return { data: [lead], error: null };
+        if (state.or && state.or.includes('job_number.ilike.%1001%')) return { data: [lead], error: null };
         return { data: [], error: null };
       }
     });
-    window.rehashSearch('Linda');
+    window.rehashSearch('1001');
     await new Promise(resolve => setTimeout(resolve, 450));
-    assert.match(picked.ors.join('\n'), /customer_name\.ilike\.%Linda%/);
+    assert.match(picked.ors.join('\n'), /job_number\.ilike\.%1001%/);
+    assert.equal(picked.ors.join('\n').includes('customer_name'), false);
     document.querySelector('#rehashResults [onclick]').click();
     await new Promise(resolve => setTimeout(resolve, 0));
     assert.equal(picked.inserts.length, 0);
     assert.equal(document.getElementById('editOverlay').classList.contains('open'), true);
-    assert.equal(document.getElementById('esSoldCustName').value, 'Linda Coleman');
+    assert.equal(document.getElementById('esSoldCustName').value, '');
+    assert.doesNotMatch(document.body.textContent, /10 Main St/);
     assert.equal(document.getElementById('esSaleAmt').value, '4500');
     assert.match(document.getElementById('esSoldFootageRead').textContent, /120 ft/);
     assert.equal(document.getElementById('esFieldsSold').style.display, 'block');

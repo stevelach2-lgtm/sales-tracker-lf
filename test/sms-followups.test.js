@@ -34,6 +34,9 @@ const names = [
   'fuGroupKey',
   'fuAddDays',
   'fuSeasonalDate',
+  'smsAllowedAtHour',
+  'fuEtDateParts',
+  'fuFollowUpOn',
   'fuSchedule',
   'fuPlan',
   'fuDontTextPatch',
@@ -59,20 +62,23 @@ const api = new Function(
 
 const { smsFirstName, fuProductLabel, fuReferralLinkValue, fuReferralSteps, fuReferralBackfillMap, fillFuMsg, fuNoTextReason, fuGroupKey, fuPlan, fuDontTextPatch, fuResumeTextPatch, fuEnrollPatch, fuPhoneKey, fuIsDoNotText, fuDoNotTextPhones, fuDoNotTextNames, fuNameSuppressed, fuSameCustomer, fuDueTextRows, fuFollowUpListRows, leadSmsSuppressed, defaultFuTemplates } = api;
 
-const day2 = defaultFuTemplates().price.leaffilter.day2;
+const named = "Hi [Name], it's [RepName] from [Product]. Thanks for letting me show you the gutter guards. I know the price was more than you wanted to spend. I'm happy to answer questions or walk through the quote again if that helps. If you'd rather I not follow up, just let me know.\n– [RepName]";
+const noSale = "Hi, it's [RepName] from [Product], just following up on the quote I gave you yesterday. I've got an open install slot coming up if you want to lock in that pricing. Any questions, just text me back.";
 
 test('saved template wording stays exactly as written', () => {
-  assert.equal(
-    day2,
-    "Hi [Name], it's [RepName] from [Product]. Thanks for letting me show you the gutter guards. I know the price was more than you wanted to spend. I'm happy to answer questions or walk through the quote again if that helps. If you'd rather I not follow up, just let me know.\n– [RepName]"
-  );
+  const saved = defaultFuTemplates().followup.leaffilter.nextday;
+  assert.equal(saved, noSale);
+  assert.equal(defaultFuTemplates().followup.roofline.nextday, noSale);
+  assert.equal(saved.includes('[Name]'), false);
+  assert.equal(saved.includes('[RepName]'), true);
+  assert.equal(saved.includes('[Product]'), true);
 });
 
 test('Linda Coleman is filled as Linda and the rest of the template is unchanged', () => {
-  const msg = fillFuMsg(day2, 'Linda Coleman', 'Steve');
+  const msg = fillFuMsg(named, 'Linda Coleman', 'Steve');
   assert.equal(
     msg,
-    day2.replaceAll('[Name]', 'Linda').replaceAll('[Product]', 'LeafFilter').replaceAll('[RepName]', 'Steve')
+    named.replaceAll('[Name]', 'Linda').replaceAll('[Product]', 'LeafFilter').replaceAll('[RepName]', 'Steve')
   );
   assert.equal(msg.includes('Linda Coleman'), false);
   assert.equal(msg.includes('there'), false);
@@ -96,9 +102,9 @@ test('an initial or a blank name becomes a greeting with no name', () => {
   assert.equal(smsFirstName('J. Coleman'), '');
   assert.equal(smsFirstName('Dr. J. Smith'), '');
   assert.equal(smsFirstName('Mr.'), '');
-  const blank = fillFuMsg(day2, '   ', 'Steve');
-  const initial = fillFuMsg(day2, 'J. Coleman', 'Steve');
-  const expected = day2.replace('[Name]', '').replace(/[ \t]+,/g, ',').replaceAll('[RepName]', 'Steve').replace(/^ /, '');
+  const blank = fillFuMsg(named, '   ', 'Steve');
+  const initial = fillFuMsg(named, 'J. Coleman', 'Steve');
+  const expected = named.replace('[Name]', '').replace(/[ \t]+,/g, ',').replaceAll('[RepName]', 'Steve').replace(/^ /, '');
   assert.equal(blank, "Hi, it's Steve from LeafFilter. Thanks for letting me show you the gutter guards. I know the price was more than you wanted to spend. I'm happy to answer questions or walk through the quote again if that helps. If you'd rather I not follow up, just let me know.\n– Steve");
   assert.equal(initial, blank);
   assert.equal(blank.includes('there'), false);
@@ -126,7 +132,10 @@ test('No demo, No one home, and No show are out of the cadence and stopped', () 
     assert.equal(patch.followup_done, true, label);
     assert.equal(patch.followup_date, null, label);
     assert.ok(patch.followup_stopped_reason, label);
-    assert.equal(patch.followup_name, 'Linda Coleman');
+    assert.equal(patch.followup_name, null);
+    assert.equal(patch.customer_name, null);
+    assert.equal(patch.customer_phone, null);
+    assert.equal(patch.phone_hold, false);
   }
   assert.equal(fuNoTextReason('No demo'), 'no_demo');
   assert.equal(fuNoTextReason('No one home'), 'no_one_home');
@@ -135,12 +144,16 @@ test('No demo, No one home, and No show are out of the cadence and stopped', () 
 
 test('Spouse not home still gets a follow-up text cadence', () => {
   assert.equal(fuNoTextReason('Spouse not home'), '');
-  assert.equal(fuGroupKey('Spouse not home', ''), 'decision');
+  assert.equal(fuGroupKey('Spouse not home', ''), 'followup');
   const patch = fuEnrollPatch('Spouse not home', '', '2026-10-01', 'leaffilter', '5555550100', 'Linda Coleman');
   assert.equal(patch.followup_status, 'active');
   assert.equal(patch.followup_stopped_reason, null);
   assert.equal(patch.followup_done, false);
   assert.equal(patch.followup_date, '2026-10-02');
+  assert.equal(patch.followup_name, null);
+  assert.equal(patch.customer_name, null);
+  assert.equal(patch.customer_phone, '5555550100');
+  assert.equal(patch.phone_hold, true);
   const plan = fuPlan({
     status: 'not_sold',
     sales_date: '2026-10-01',
@@ -154,8 +167,8 @@ test('Spouse not home still gets a follow-up text cadence', () => {
   }, [], '2026-10-02');
   assert.equal(plan && plan.bucket, 'today');
   assert.equal(plan.date, '2026-10-02');
-  assert.equal(plan.step && plan.step.key, 'day2');
-  assert.equal(plan.group, 'decision');
+  assert.equal(plan.step && plan.step.key, 'nextday');
+  assert.equal(plan.group, 'followup');
 });
 
 test('an unsent first text is due the day after the appointment', () => {
@@ -173,34 +186,16 @@ test('an unsent first text is due the day after the appointment', () => {
   const sameDay = fuPlan(lead, [], '2026-10-01');
   assert.equal(sameDay.bucket, 'upcoming');
   assert.equal(sameDay.date, '2026-10-02');
-  assert.equal(sameDay.step.key, 'day2');
+  assert.equal(sameDay.step.key, 'nextday');
   const nextDay = fuPlan(lead, [], '2026-10-02');
   assert.equal(nextDay.bucket, 'today');
-  const sentFirst = fuPlan(lead, [{ step_key: 'day2', sent_on: '2026-10-02' }], '2026-10-08');
-  assert.equal(sentFirst.bucket, 'today');
-  assert.equal(sentFirst.step.key, 'day7');
-  assert.equal(sentFirst.date, '2026-10-08');
-  const day30 = fuPlan(lead, [
-    { step_key: 'day2', sent_on: '2026-10-02' },
-    { step_key: 'day7', sent_on: '2026-10-08' }
-  ], '2026-10-31');
-  assert.equal(day30.bucket, 'today');
-  assert.equal(day30.step.key, 'day30');
-  assert.equal(day30.date, '2026-10-31');
-  const seasonal = fuPlan(lead, [
-    { step_key: 'day2', sent_on: '2026-10-02' },
-    { step_key: 'day7', sent_on: '2026-10-08' },
-    { step_key: 'day30', sent_on: '2026-10-31' }
-  ], '2026-11-01');
-  assert.equal(seasonal.step.key, 'seasonal');
-  assert.equal(seasonal.date, '2027-09-15');
-  const lighting = fuPlan(Object.assign({}, lead, { product: 'roofline' }), [
-    { step_key: 'day2', sent_on: '2026-10-02' },
-    { step_key: 'day7', sent_on: '2026-10-08' },
-    { step_key: 'day30', sent_on: '2026-10-31' }
-  ], '2026-11-01');
-  assert.equal(lighting.step.key, 'seasonal');
-  assert.equal(lighting.date, '2027-10-03');
+  const sentFirst = fuPlan(lead, [{ step_key: 'nextday', sent_on: '2026-10-02' }], '2026-10-08');
+  assert.equal(sentFirst.bucket, 'done');
+  assert.equal(sentFirst.stoppedReason, 'completed');
+  const fromAppt = fuPlan(Object.assign({}, lead, { appointment_at: '2026-10-01T19:00:00.000Z' }), [], '2026-10-01');
+  assert.equal(fromAppt.date, '2026-10-02');
+  const quiet = fuPlan(Object.assign({}, lead, { appointment_at: '2026-10-02T02:30:00.000Z' }), [], '2026-10-01');
+  assert.equal(quiet.date, '2026-10-03');
 });
 
 test('[Product] is filled from the lead product and literal LeafFilter is left alone', () => {
@@ -208,11 +203,10 @@ test('[Product] is filled from the lead product and literal LeafFilter is left a
   assert.equal(fuProductLabel('roofline'), 'permanent lighting');
   assert.equal(fuProductLabel(undefined), 'LeafFilter');
   const defaults = defaultFuTemplates();
-  ['price', 'decision', 'other', 'noshow'].forEach(group => {
-    assert.equal(JSON.stringify(defaults[group]).includes('LeafFilter'), false);
-  });
+  assert.equal(defaults.followup.leaffilter.nextday.includes('[Product]'), true);
+  assert.equal(defaults.followup.leaffilter.nextday.includes('[Name]'), false);
   assert.equal(JSON.stringify(defaults).includes('[Product]'), true);
-  const lighting = fillFuMsg(day2, 'Linda Coleman', 'Steve', 'roofline');
+  const lighting = fillFuMsg(noSale, '', 'Steve', 'roofline');
   assert.equal(lighting.includes('permanent lighting'), true);
   assert.equal(lighting.includes('LeafFilter'), false);
   assert.equal(lighting.includes('[Product]'), false);
@@ -222,12 +216,11 @@ test('[Product] is filled from the lead product and literal LeafFilter is left a
   assert.equal(literal, "Hi Linda, it's Steve from LeafFilter.");
 });
 
-test('the first no-sale step is labeled day 1', () => {
-  assert.equal(html.includes("day2: 'Day 2'"), false);
-  assert.equal(html.includes('Day 2'), false);
-  assert.equal(html.includes("day2: 'Day 1'"), true);
-  assert.equal(html.includes('fuAddDays(closeDate, 2)'), false);
-  assert.equal(html.includes("date: fuAddDays(closeDate, 1)"), true);
+test('the no-sale step is one text about a day later', () => {
+  assert.equal(html.includes("nextday: 'Next day'"), true);
+  assert.equal(html.includes('About 24 hours later'), true);
+  assert.equal(html.includes('fuAddDays(closeDate, 7)'), false);
+  assert.equal(html.includes('fuAddDays(closeDate, 30)'), false);
 });
 
 test("Don't text stops an active no-sale and resume turns it back on", () => {
@@ -378,13 +371,10 @@ test('a do-not-text customer is left out of every text list, including ones alre
 const referralInstall = "Hi [First name], it's [RepName] from LeafFilter. How did the install go? I hope your new [Product] looks great! Quick favor: if you know anyone who could use it, grab the referral app here [Referral link] and share your link. You get $250 for every friend whose project over $1,000 gets installed, no limit.";
 const referralReminder = "Hi [First name], [RepName] from LeafFilter. Hope you're loving your new [Product]! Quick reminder: your referral link pays you $250 for every friend whose project over $1,000 gets installed, no limit. Get the app here: [Referral link]. Fall is when neighbors notice their gutters, so it's a great time to share it.";
 
-test('sold referral texts follow the install date and saved templates', () => {
+test('sold leads are not texted, and the old referral copy is not a template', () => {
   const templates = defaultFuTemplates();
-  assert.equal(templates.referral.leaffilter.referral_install, referralInstall);
-  assert.equal(templates.referral.leaffilter.referral_reminder, referralReminder);
-  assert.equal(templates.referral.roofline.referral_install, referralInstall);
-  assert.equal(templates.referral.roofline.referral_reminder, referralReminder);
-  assert.equal(templates.referral.leaffilter.referral_install.includes('\n– [RepName]'), false);
+  assert.equal(templates.referral, undefined);
+  assert.equal(templates.followup.leaffilter.nextday.includes('referral'), false);
 
   const future = fuPlan({
     status: 'sold',
@@ -396,10 +386,7 @@ test('sold referral texts follow the install date and saved templates', () => {
     followup_stopped_reason: 'sold',
     is_cancelled: false
   }, [], '2026-10-22');
-  assert.equal(future.group, 'referral');
-  assert.equal(future.bucket, 'upcoming');
-  assert.equal(future.step.key, 'referral_install');
-  assert.equal(future.date, '2026-11-02');
+  assert.equal(future, null);
   assert.equal(fuReferralSteps({ install_date: '2026-11-01', sales_date: '2026-10-01' })[1].date, '2026-11-22');
 
   const noInstall = fuPlan({
@@ -418,8 +405,7 @@ test('sold referral texts follow the install date and saved templates', () => {
     install_date: '2026-10-22',
     is_cancelled: false
   }, [], '2026-10-22');
-  assert.equal(onAnchor.step.key, 'referral_install');
-  assert.equal(onAnchor.date, '2026-10-23');
+  assert.equal(onAnchor, null);
   assert.equal(fuReferralSteps({ install_date: '2026-10-22', sales_date: '2026-09-01' })[1].date, '2026-11-12');
 
   const cancelled = fuPlan({
@@ -441,10 +427,7 @@ test('sold referral texts follow the install date and saved templates', () => {
     customer_phone: '5555550100',
     is_cancelled: false
   }, [], '2026-10-22');
-  assert.equal(backfilled.step.key, 'referral_reminder');
-  assert.equal(backfilled.step.total, 1);
-  assert.equal(backfilled.date, '2026-10-25');
-  assert.equal(backfilled.bucket, 'upcoming');
+  assert.equal(backfilled, null);
 
   const pastWithoutDate = fuPlan({
     status: 'sold',
@@ -473,8 +456,7 @@ test('sold referral texts follow the install date and saved templates', () => {
     followup_done: true,
     is_cancelled: false
   }, [], '2026-10-22');
-  assert.equal(stopped.bucket, 'done');
-  assert.equal(stopped.stoppedReason, 'Do not text');
+  assert.equal(stopped, null);
 
   const resume = fuResumeTextPatch();
   const resumed = fuPlan({
@@ -486,8 +468,7 @@ test('sold referral texts follow the install date and saved templates', () => {
     followup_done: resume.followup_done,
     is_cancelled: false
   }, [], '2026-10-22');
-  assert.equal(resumed.bucket, 'upcoming');
-  assert.equal(resumed.step.key, 'referral_install');
+  assert.equal(resumed, null);
 
   const lighting = fillFuMsg(referralInstall, 'Linda Coleman', 'Steve', 'roofline');
   assert.equal(lighting.includes('Linda'), true);
@@ -505,8 +486,8 @@ test('sold referral texts follow the install date and saved templates', () => {
   assert.equal(fuReferralLinkValue('https://example.com/mine'), 'https://example.com/mine');
   assert.equal(fillFuMsg('Hi [First name].', '   ', 'Steve'), 'Hi.');
 
-  assert.equal(html.includes('Referral: after install'), true);
-  assert.equal(html.includes('Referral: reminder'), true);
+  assert.equal(html.includes('Referral: after install'), false);
+  assert.equal(html.includes('Referral: reminder'), false);
   assert.equal(html.includes('id="fuReferralLink"'), true);
   assert.equal(html.includes('function saveReferralLinkSetting'), true);
   assert.equal(html.includes(".in('status', ['not_sold', 'sold', 'pending'])"), true);
@@ -613,8 +594,7 @@ test('Do not text removes the same customer from every text', () => {
     customer_phone: '5555550166',
     customer_name: 'Pat Phone'
   }), [], '2026-10-22', {}, names);
-  assert.equal(kept && kept.group, 'referral');
-  assert.equal(kept.bucket, 'upcoming');
+  assert.equal(kept, null);
 
   const named = {
     id: 'named-dnt',

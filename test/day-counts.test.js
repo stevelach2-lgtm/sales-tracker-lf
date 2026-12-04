@@ -145,9 +145,10 @@ test('a combo pair with one job number is one lead and one sale, and cancelled s
 
   const detail = month.detail.map(item => item.name + ' ' + item.productLabel + ' ' + item.resultLabel);
   assert.deepEqual(detail, [
-    'Ann LeafFilter Sold',
-    'Ann Lighting Sold'
+    'Wed, Dec 2, 10:00 AM · Job #1001 LeafFilter Sold',
+    'Wed, Dec 2, 10:00 AM · Job #1001 Lighting Sold'
   ]);
+  assert.equal(detail.join(' ').includes('Ann'), false);
 });
 
 test('product filter keeps one side of a combo and drops the other', () => {
@@ -215,7 +216,9 @@ test('calendar markup marks sale days and escapes the customer name', () => {
   const html = counts.renderCalendar(model);
   assert.match(html, /cal-sale/);
   assert.equal(html.includes('<img'), false);
-  assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);
+  assert.equal(html.includes('onerror'), false);
+  assert.match(html, /Job #9/);
+  assert.match(html, /10:00 AM/);
   assert.match(html, /December 2026/);
   assert.match(html, /\$100/);
   assert.match(html, /LeafFilter/);
@@ -275,7 +278,8 @@ test('opening Day by day loads this month and lists the tapped day', async () =>
   assert.equal(document.getElementById('histLeadsSection').style.display, 'none');
   const body = document.getElementById('dayCalBody');
   assert.match(body.innerHTML, /cal-sale/);
-  assert.match(body.textContent, /Ann/);
+  assert.equal(body.textContent.includes('Ann'), false);
+  assert.match(body.textContent, /Job #77/);
   assert.match(body.textContent, /LeafFilter/);
   assert.match(body.textContent, /Sold/);
 
@@ -294,7 +298,7 @@ test('opening Day by day loads this month and lists the tapped day', async () =>
   window.selectDayCalendar(today);
   assert.match(document.getElementById('dayCalBody').textContent, /No leads this day/);
   window.setDayCalProduct('all');
-  assert.match(document.getElementById('dayCalBody').textContent, /Ann/);
+  assert.match(document.getElementById('dayCalBody').textContent, /Job #77/);
 });
 
 test('the calendar is opened from the dashboard and from History', () => {

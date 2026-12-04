@@ -167,14 +167,16 @@ test('confirming a preselected Lighting sale saves that product and the sold fie
   assert.equal(saved.job_number, '88421 LTG');
   assert.equal(saved.install_date, '2026-11-20');
   assert.equal(saved.notes, 'financing used');
-  assert.equal(saved.customer_name, 'Jo Miles');
+  assert.equal(saved.customer_name, null);
+  assert.equal(saved.customer_phone, null);
+  assert.equal(saved.customer_address, null);
   assert.equal(saved.commission_amount, commission);
   assert.deepEqual(sb.updates[0].filters.filter(f => f[1] === 'id' || f[1] === 'status'), [
     ['eq', 'id', 'appt-confirm'],
     ['eq', 'status', 'pending']
   ]);
-  const lightingText = window.fuTemplateText('price', saved.product, 'day2');
-  assert.match(lightingText, /roofline lighting/);
+  const lightingText = window.fuTemplateText('followup', saved.product, 'nextday');
+  assert.match(lightingText, /\[Product\]/);
   assert.equal(window.fuProductLabel(saved.product), 'permanent lighting');
 });
 
@@ -230,7 +232,8 @@ test('switching the result choice keeps the quote and sold fields and saves Ligh
   assert.equal(saved.install_date, '2026-12-01');
   assert.equal(saved.notes, 'left the sample');
   assert.equal(saved.commission_amount, lightingCommission);
-  assert.match(window.fuTemplateText('price', saved.product, 'day2'), /roofline lighting/);
+  assert.match(window.fuTemplateText('followup', saved.product, 'nextday'), /\[Product\]/);
+  assert.equal(window.fuProductLabel(saved.product), 'permanent lighting');
 });
 
 test('no sale saves the chosen product and still honors Do not text', async () => {
@@ -263,8 +266,10 @@ test('no sale saves the chosen product and still honors Do not text', async () =
   assert.equal(saved.followup_stopped_reason, 'Do not text');
   assert.equal(saved.followup_done, true);
   assert.match(saved.notes, /call back in spring/);
-  assert.match(window.fuTemplateText('price', saved.product, 'day2'), /roofline lighting/);
-  assert.doesNotMatch(window.fuTemplateText('price', 'leaffilter', 'day2'), /roofline lighting/);
+  assert.equal(saved.customer_name, null);
+  assert.equal(saved.customer_phone, null);
+  assert.match(window.fuTemplateText('followup', saved.product, 'nextday'), /\[Product\]/);
+  assert.equal(window.fuTemplateText('followup', 'leaffilter', 'nextday'), window.fuTemplateText('followup', 'roofline', 'nextday'));
 });
 
 test('a sale cannot be saved until LeafFilter or Lighting is selected', async () => {
@@ -316,7 +321,8 @@ test('no show and cancelled-before-arrival save the product chosen on that promp
   assert.equal(noShow.drove_there, true);
   assert.match(noShow.notes, /No show/);
   assert.match(noShow.notes, /Gate code 12/);
-  assert.equal(noShow.customer_phone, '5552223333');
+  assert.equal(noShow.customer_phone, null);
+  assert.equal(noShow.customer_name, null);
 
   sb.updates.length = 0;
   liveAppt = {
@@ -341,5 +347,6 @@ test('no show and cancelled-before-arrival save the product chosen on that promp
   assert.equal(cancelled.product, 'roofline');
   assert.equal(cancelled.drove_there, false);
   assert.match(cancelled.notes, /Cancelled before arrival/);
-  assert.match(window.fuTemplateText('noshow', cancelled.product, 'day1'), /roofline lighting/);
+  assert.equal(cancelled.customer_phone, null);
+  assert.match(window.fuTemplateText('followup', cancelled.product, 'nextday'), /\[Product\]/);
 });
