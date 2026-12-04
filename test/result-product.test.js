@@ -196,7 +196,7 @@ test('switching the result choice keeps the quote and sold fields and saves Ligh
   document.getElementById('qcFinPlan').value = '';
   window.calcQuote();
   const leafCommission = money('qcComm');
-  assert.equal(leafCommission, 395.8);
+  assert.equal(leafCommission, 588.8);
   document.getElementById('jobNum').value = '555';
   document.getElementById('installDate').value = '2026-12-01';
   document.getElementById('soldNotes').value = 'left the sample';
@@ -220,7 +220,7 @@ test('switching the result choice keeps the quote and sold fields and saves Ligh
     financeRatePct: 0,
     overagePct: 10
   }).total);
-  assert.notEqual(lightingCommission, leafCommission);
+  assert.equal(lightingCommission, leafCommission);
 
   await window.submitLeadFromCalc('sold');
   const saved = sb.updates[0].payload;

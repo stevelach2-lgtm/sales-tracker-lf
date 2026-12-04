@@ -410,7 +410,9 @@ describe('text any of today\'s pending appointments', { concurrency: false }, ()
       { id: 'morning', appointment_at: iso(today, '08:00'), status: 'pending' }
     ]);
     assert.deepEqual(rows.map(row => row.id), ['morning', 'afternoon']);
-    const now = new Date();
+    // 10:00 ET is after the 8:00 visit has closed and while the 3:00 visit is still open.
+    // The real clock only lands in that window from 9:00 AM to 4:00 PM Eastern.
+    const now = new Date(iso(today, '10:00'));
     assert.equal(window.V2.needsResultMark(rows[0], now), true);
     assert.equal(window.V2.currentDayAppointment(rows, now).id, 'afternoon');
   });

@@ -2729,18 +2729,18 @@
             <span id="overageIcon" style="font-size:12px; transition:transform .3s; transform:rotate(0deg)">▼</span>
           </div>
           <div id="overageSection" style="display:none">
-            <div class="s-sub" style="margin-bottom:12px">One percentage per product. The quote opening price is retail × (1 + this %), and commission on the dollars above par uses the same percent. Par stays 65% of retail, and par commission stays 8%. Each saved sale keeps the commission already stored on it.</div>
+            <div class="s-sub" style="margin-bottom:12px">One percentage per product. It sets only the quote opening price: retail × (1 + this %). Commission does not use it. A sale at or above par pays 8% of par plus 40% of the dollars above par. Par stays 65% of retail. Dollars above par are the sold price minus the $500 admin fee, minus any finance charge, minus par. Each saved sale keeps the commission already stored on it.</div>
             <div style="margin-bottom:12px">
               <label class="fl">LeafFilter overage (%)</label>
               <input type="number" class="fi" id="overageLf" placeholder="40" inputmode="decimal" min="0" max="100" step="0.1"
                 onchange="saveOveragePct('leaffilter', this.value)">
-              <div style="font-size:11px;color:var(--muted);margin-top:3px">Shown on LeafFilter quotes and used in the commission calculator. 40% until you change it.</div>
+              <div style="font-size:11px;color:var(--muted);margin-top:3px">LeafFilter opening-price markup only. 40% until you change it. It does not change commission.</div>
             </div>
             <div style="margin-bottom:4px">
               <label class="fl">Lighting overage (%)</label>
               <input type="number" class="fi" id="overageLtg" placeholder="40" inputmode="decimal" min="0" max="100" step="0.1"
                 onchange="saveOveragePct('roofline', this.value)">
-              <div style="font-size:11px;color:var(--muted);margin-top:3px">Shown on lighting quotes and used in the commission calculator. 40% until you change it.</div>
+              <div style="font-size:11px;color:var(--muted);margin-top:3px">Lighting opening-price markup only. 40% until you change it. It does not change commission.</div>
             </div>
           </div>
         </div>
@@ -8327,10 +8327,7 @@
     let PRICE_LIST = [];
     qcLoadPriceList();
 
-    let ccTarget = 'log'; // 'log' or 'edit'
-
     function openCommCalc(target) {
-      ccTarget = target;
       let tAmt = target === 'edit' ? document.getElementById('esSaleAmt').value : '';
       document.getElementById('ccSoldAt').value = tAmt || '';
       renderCCItems();
@@ -8651,14 +8648,15 @@
       return Math.abs(v - Math.round(v)) < 1e-6 ? String(Math.round(v)) : v.toFixed(1);
     }
 
-    // At/above par: 8% of par (65% of retail) plus the product overage percent of
-    // (sold − $500 admin − finance − par). Under par keeps the flat tiers.
-    function saleCommission({ retail, sold, financeRatePct, overagePct }) {
+    // At/above par: 8% of par (65% of retail) plus a fixed 40% of
+    // (sold − $500 admin − finance − par). The per-product overage percent is
+    // the opening-price markup in calcQuote and is not a commission rate.
+    // Under par keeps the flat tiers.
+    function saleCommission({ retail, sold, financeRatePct }) {
       const retailN = parseFloat(retail) || 0;
       const soldN = parseFloat(sold) || 0;
       const finRate = parseFloat(financeRatePct) || 0;
-      const clamped = clampOveragePct(overagePct);
-      const ratePct = clamped == null ? 40 : clamped;
+      const ratePct = 40;
       const par = retailN * 0.65;
       const finCharge = soldN * (finRate / 100);
       const effectiveNet = soldN - 500 - finCharge;
@@ -8720,12 +8718,10 @@
         planNum = parts[0];
         planRate = parseFloat(parts[1]) || 0;
       }
-      const product = ccTarget === 'edit' ? esProduct : _resultProduct;
       const priced = saleCommission({
         retail,
         sold: soldRaw,
-        financeRatePct: planRate,
-        overagePct: overagePctFor(product)
+        financeRatePct: planRate
       });
       const par = priced.par;
       const parComm = priced.parComm;
@@ -9886,8 +9882,7 @@
         const priced = saleCommission({
           retail,
           sold: soldRaw,
-          financeRatePct: planRate,
-          overagePct: overagePctFor(_resultProduct)
+          financeRatePct: planRate
         });
         const effectiveNet = priced.effectiveNet;
         const netPct = priced.netPct;

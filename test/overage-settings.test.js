@@ -70,7 +70,7 @@ test('blank or invalid overage stays on the current value, and 0 is kept', () =>
   assert.equal(window.overagePctFor('roofline'), 100);
 });
 
-test('quote commission uses the selected product overage rate', () => {
+test('above-par commission stays 40% when the opening markup changes', () => {
   clearOverage();
   window.saveOveragePct('leaffilter', '40');
   window.saveOveragePct('roofline', '40');
@@ -83,10 +83,10 @@ test('quote commission uses the selected product overage rate', () => {
 
   window.saveOveragePct('leaffilter', '50');
   window.calcQuote();
-  assert.equal(money('qcComm'), 685.3);
-  assert.match(document.getElementById('qcCommTier').textContent, /overage 50%/);
+  assert.equal(money('qcComm'), 588.8);
+  assert.match(document.getElementById('qcCommTier').textContent, /overage 40%/);
+  assert.match(document.getElementById('qcOpeningPct').textContent, /LeafFilter overage 50%/);
 
-  // Lighting stays at 40 while LeafFilter is 50.
   window.setQcProduct('roofline');
   document.getElementById('qc_0').value = '100';
   document.getElementById('qcSoldAt').value = '6000';
@@ -99,11 +99,59 @@ test('quote commission uses the selected product overage rate', () => {
 
   window.saveOveragePct('roofline', '25');
   window.calcQuote();
-  assert.equal(money('qcComm'), 800.4);
+  assert.equal(money('qcComm'), 1118.4);
+  assert.match(document.getElementById('qcCommTier').textContent, /overage 40%/);
+  assert.match(document.getElementById('qcOpeningPct').textContent, /Lighting overage 25%/);
 
   window.setQcProduct('leaffilter');
   quoteLeafFilter({ feet: 100, sold: 4000 });
-  assert.equal(money('qcComm'), 685.3);
+  assert.equal(money('qcComm'), 588.8);
+});
+
+test('retail $4,000 sold at $4,500 pays $768 for LeafFilter and Lighting', () => {
+  clearOverage();
+  window.localStorage.setItem('cc_admin_in_opening', 'false');
+  window.saveOveragePct('leaffilter', '25');
+  window.saveOveragePct('roofline', '10');
+
+  const leaf = window.saleCommission({ retail: 4000, sold: 4500, financeRatePct: 0, overagePct: 25 });
+  const lighting = window.saleCommission({ retail: 4000, sold: 4500, financeRatePct: 0, overagePct: 10 });
+  assert.equal(leaf.par, 2600);
+  assert.equal(leaf.parComm, 208);
+  assert.equal(leaf.effectiveNet, 4000);
+  assert.equal(leaf.overage, 1400);
+  assert.equal(leaf.overComm, 560);
+  assert.equal(leaf.total, 768);
+  assert.equal(lighting.total, 768);
+  assert.match(leaf.tierLabel, /overage 40%/);
+  assert.match(lighting.tierLabel, /overage 40%/);
+
+  // 100 ft of 1st Floor 6" at $40 = retail $4,000.
+  window.setQcProduct('leaffilter');
+  window.renderQCItems();
+  document.getElementById('qc_1').value = '100';
+  document.getElementById('qcSoldAt').value = '4500';
+  document.getElementById('qcFinPlan').value = '';
+  window.calcQuote();
+  assert.equal(money('qcOpening'), 5000);
+  assert.match(document.getElementById('qcOpeningPct').textContent, /LeafFilter overage 25%/);
+  assert.equal(money('qcComm'), 768);
+  assert.equal(document.getElementById('qcComm').textContent, '$768.00');
+  assert.match(document.getElementById('qcCommTier').textContent, /100\.0% net — at\/above par · overage 40%/);
+  assert.equal(document.getElementById('commAmt').value.replace(/[$,]/g, ''), '768.00');
+
+  // 5 control boxes at $800 = retail $4,000. Lighting uses the same commission path.
+  window.setQcProduct('roofline');
+  document.getElementById('qc_0').value = '0';
+  document.getElementById('qc_1').value = '5';
+  document.getElementById('qcSoldAt').value = '4500';
+  document.getElementById('qcFinPlan').value = '';
+  window.calcQuote();
+  assert.equal(money('qcOpening'), 4400);
+  assert.match(document.getElementById('qcOpeningPct').textContent, /Lighting overage 10%/);
+  assert.equal(money('qcComm'), 768);
+  assert.equal(document.getElementById('qcComm').textContent, '$768.00');
+  assert.match(document.getElementById('qcCommTier').textContent, /overage 40%/);
 });
 
 test('finance is removed before overage, and under-par tiers ignore the overage rate', () => {
@@ -122,7 +170,7 @@ test('finance is removed before overage, and under-par tiers ignore the overage 
   assert.doesNotMatch(document.getElementById('qcCommTier').textContent, /overage 80%/);
 });
 
-test('commission calculator uses the lead product rate when editing', () => {
+test('commission calculator pays 40% above par for Lighting and LeafFilter', () => {
   clearOverage();
   window.saveOveragePct('leaffilter', '50');
   window.saveOveragePct('roofline', '10');
@@ -132,15 +180,16 @@ test('commission calculator uses the lead product rate when editing', () => {
   window.openCommCalc('edit');
   document.getElementById('cc_0').value = '100';
   window.calcComm();
-  assert.equal(money('ccTotal'), 299.3);
-  assert.match(document.getElementById('ccOverCommLabel').textContent, /10%/);
+  // Retail $3,900, sold $4,000. 8% of par $2,535 is $202.80, plus 40% of $965 = $588.80.
+  assert.equal(money('ccTotal'), 588.8);
+  assert.match(document.getElementById('ccOverCommLabel').textContent, /40%/);
 
   window.openCommCalc('log');
   document.getElementById('cc_0').value = '100';
   document.getElementById('ccSoldAt').value = '4000';
   window.calcComm();
-  assert.equal(money('ccTotal'), 685.3);
-  assert.match(document.getElementById('ccOverCommLabel').textContent, /50%/);
+  assert.equal(money('ccTotal'), 588.8);
+  assert.match(document.getElementById('ccOverCommLabel').textContent, /40%/);
 });
 
 test('settings sync falls back when overage columns are missing and does not rewrite leads', async () => {
@@ -293,8 +342,9 @@ test('quote opening price uses the product overage and shows that percent', () =
   assert.match(document.getElementById('qcOpeningLabel').textContent, /\+20%/);
   assert.match(document.getElementById('qcOpeningPct').textContent, /LeafFilter overage 20%/);
   assert.match(document.getElementById('qcOverageHint').textContent, /LeafFilter opening price includes 20%/);
-  // Commission still uses the same 20%: par commission $202.80 + 20% of $965 = $395.80.
-  assert.equal(money('qcComm'), 395.8);
+  // Opening markup is 20%. Commission stays 8% of par $2,535 ($202.80) plus 40% of $965 = $588.80.
+  assert.equal(money('qcComm'), 588.8);
+  assert.match(document.getElementById('qcCommTier').textContent, /overage 40%/);
 
   window.setQcProduct('roofline');
   document.getElementById('qc_0').value = '100';
@@ -305,7 +355,9 @@ test('quote opening price uses the product overage and shows that percent', () =
   assert.equal(money('qcOpening'), 6220);
   assert.match(document.getElementById('qcOpeningLabel').textContent, /\+10%/);
   assert.match(document.getElementById('qcOpeningPct').textContent, /Lighting overage 10%/);
-  assert.equal(money('qcComm'), 482.4);
+  // Same 40% above-par rate: 8% of par $3,380 ($270.40) plus 40% of $2,120 = $1,118.40.
+  assert.equal(money('qcComm'), 1118.4);
+  assert.match(document.getElementById('qcCommTier').textContent, /overage 40%/);
 
   window.toggleQcOverage();
   assert.equal(money('qcOpening'), 5700);
