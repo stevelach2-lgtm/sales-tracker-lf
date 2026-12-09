@@ -2771,7 +2771,7 @@
             <span id="smsIcon" style="font-size:12px; transition:transform .3s; transform:rotate(0deg)">▼</span>
           </div>
           <div id="smsConfigSection" style="display:none">
-            <div class="s-sub" style="margin-bottom:10px">Edit every follow-up text, including the appointment confirmation, On my way, and Running late. Saved to your account. Use [Name] or [First name] for the customer's first name, [RepName] for yours, [Product] for LeafFilter or permanent lighting on follow-ups, and [Referral link] for the link below. On the confirmation, [Product] is the visit type and drops out when no product is set. [today/tomorrow], [time], and [address] fill from the appointment. On my way and Running late use [minutes].</div>
+            <div class="s-sub" style="margin-bottom:10px">Edit every follow-up text, including the appointment confirmation, On my way, Running late, and the no-sale special offer. Saved to your account. Use [Name] or [First name] for the customer's first name, [RepName] for yours, [Product] for LeafFilter or permanent lighting on follow-ups, and [Referral link] for the link below. On the confirmation, [Product] is the visit type and drops out when no product is set. [today/tomorrow], [time], and [address] fill from the appointment. On my way and Running late use [minutes].</div>
             <label class="fl">Referral app link</label>
             <input type="url" class="fi" id="fuReferralLink" value="" placeholder="Your referral link" style="margin-bottom:8px;font-size:12px">
             <button type="button" onclick="saveReferralLinkSetting()" style="width:100%;padding:12px;border:1.5px solid var(--border);border-radius:10px;background:#fff;color:#000;font-family:'Inter',sans-serif;font-size:13px;font-weight:700;cursor:pointer;margin-bottom:12px">Save referral link</button>
@@ -3686,7 +3686,7 @@
             </div>
             <div>
               <label class="fl" style="font-size:10px">Phone Number <span id="esNsPhoneReq" style="color:#E53935">*</span></label>
-              <input type="tel" class="fi" id="esNsFuPhone" placeholder="555-555-5555" maxlength="14" style="padding:8px 10px;font-size:12px">
+              <input type="tel" class="fi" id="esNsFuPhone" placeholder="555-555-5555" maxlength="14" style="padding:8px 10px;font-size:12px" oninput="refreshSpecialOfferBtn()">
             </div>
           </div>
           <div class="fg2" style="margin-bottom:8px">
@@ -3699,6 +3699,7 @@
               <span class="paid-lbl" style="font-size:12px">Follow-up done</span>
             </label>
           </div>
+          <button type="button" id="esSpecialOfferBtn" onclick="textSpecialOffer()" style="display:none;width:100%;margin-top:4px;background:#EFF6FF;color:#1D4ED8;border:1.5px solid #BFDBFE;border-radius:10px;font-family:'Inter',sans-serif;font-size:14px;font-weight:800;padding:12px;cursor:pointer">Text special offer</button>
         </div>
       </div>
 
@@ -3924,6 +3925,35 @@
     // ─────────────────────────────────────────
     // BOOT
     // ─────────────────────────────────────────
+    function leadIdFromQuery() {
+      try {
+        return String(new URLSearchParams(location.search || '').get('lead') || '').trim();
+      } catch (e) {
+        return '';
+      }
+    }
+
+    function clearLeadQueryParam() {
+      try {
+        const url = new URL(location.href);
+        if (!url.searchParams.has('lead')) return;
+        url.searchParams.delete('lead');
+        const qs = url.searchParams.toString();
+        history.replaceState(null, '', url.pathname + (qs ? '?' + qs : '') + url.hash);
+      } catch (e) {}
+    }
+
+    async function openDeepLinkedLead(id) {
+      if (!id) return;
+      try {
+        await openLeadEdit(id);
+      } catch (e) {
+        console.error(e);
+        toast('Could not load lead', 'err');
+      }
+      clearLeadQueryParam();
+    }
+
     async function boot() {
       if (String(location.search || '').indexOf('v2preview=1') !== -1) {
         const cfgEl = document.getElementById('cfg');
@@ -3933,6 +3963,7 @@
         if (typeof renderV2Preview === 'function') renderV2Preview();
         return;
       }
+      const deepLinkLeadId = leadIdFromQuery();
       const url = localStorage.getItem('sb_url') || APP_SUPABASE_URL;
       const key = localStorage.getItem('sb_key') || APP_SUPABASE_KEY;
       if (!sb) sb = window.supabase.createClient(url, key);
@@ -3970,6 +4001,7 @@
         gcalCheckTokenFromRedirect();
         loadDash();
         fetchTodaysCalendarLeads();
+        await openDeepLinkedLead(deepLinkLeadId);
       } catch (e) {
         console.error(e);
         cfg.classList.add('open');
@@ -5334,6 +5366,9 @@
           appt_confirm: "Hi [First name], this is [RepName] with LeafFilter, confirming your [Product] appointment [today/tomorrow] at [time] at [address]. If possible, please have all homeowners present. Looking forward to meeting you!",
           on_my_way: "Hi [First name], this is [RepName] with LeafFilter. I'm on my way and should be there in about [minutes] minutes. See you soon!",
           running_late: "Hi [First name], this is [RepName] with LeafFilter. I'm running a little behind and will be there in about [minutes] minutes. Sorry for the wait, see you soon!"
+        },
+        special: {
+          offer: "Hi [Name], it's [RepName] with [Product]. We've got a special going on right now that could get you a lower price than what we went over. If you're interested, just reply here or give me a call."
         }
       };
     }
@@ -5398,6 +5433,14 @@
             const text = take(key);
             if (text.trim()) out.confirm[key] = text;
           });
+          return;
+        }
+        if (group === 'special') {
+          if (!out.special) return;
+          let text = '';
+          if (typeof sg === 'string') text = sg;
+          else if (sg && typeof sg.offer === 'string') text = sg.offer;
+          if (text.trim()) out.special.offer = text;
           return;
         }
         if (!sg || typeof sg !== 'object') return;
@@ -6420,6 +6463,49 @@
       return 'sms:' + recipient + (body ? sep + 'body=' + body : '');
     }
 
+    function specialOfferProductLabel(product) {
+      const key = String(product == null ? '' : product).trim().toLowerCase();
+      if (key === 'roofline' || key === 'lighting') return 'permanent lighting';
+      if (key === 'leaffilter') return 'LeafFilter';
+      return 'our product';
+    }
+
+    function specialOfferTemplateText() {
+      const block = FU_TEMPLATES && FU_TEMPLATES.special;
+      const saved = block && typeof block.offer === 'string' ? block.offer : '';
+      if (saved.trim()) return saved;
+      const fallback = defaultFuTemplates().special;
+      return (fallback && fallback.offer) || '';
+    }
+
+    function specialOfferMessage(fullName, product, repName) {
+      const word = specialOfferProductLabel(product);
+      const tpl = String(specialOfferTemplateText()).split('[Product]').join(word);
+      return fillFuMsg(tpl, fullName, repName, '', '');
+    }
+
+    function refreshSpecialOfferBtn() {
+      const btn = document.getElementById('esSpecialOfferBtn');
+      if (!btn) return;
+      const phoneEl = document.getElementById('esNsFuPhone');
+      const digits = String((phoneEl && phoneEl.value) || '').replace(/\D/g, '');
+      const show = esStatus === 'not_sold' && digits.length >= 10;
+      btn.style.display = show ? 'block' : 'none';
+    }
+
+    function textSpecialOffer() {
+      const phoneEl = document.getElementById('esNsFuPhone');
+      const nameEl = document.getElementById('esNsFuName');
+      const phone = phoneEl ? phoneEl.value : '';
+      if (esStatus !== 'not_sold' || String(phone).replace(/\D/g, '').length < 10) {
+        refreshSpecialOfferBtn();
+        return;
+      }
+      const name = nameEl ? nameEl.value : '';
+      const product = window._editLead ? window._editLead.product : null;
+      openSmsComposer(phone, specialOfferMessage(name, product, _repName));
+    }
+
     function sendReviewSMS() {
       const msg = "Hi! It was a pleasure working with you — we hope you're loving your new LeafFilter! 😊\n\nIf you have a moment, we'd really appreciate it if you could leave us a quick Google review. It means the world to us and helps other homeowners find us!\n\nThank you so much! 🙏";
       openSmsComposer('', msg);
@@ -7361,6 +7447,7 @@
       }
 
       refreshSoldReadout();
+      refreshSpecialOfferBtn();
       document.getElementById('editOverlay').classList.add('open');
     }
 
@@ -7415,6 +7502,7 @@
       if (rhBtn) {
         rhBtn.style.display = (s === 'not_sold' && esInitialStatus === 'not_sold') ? 'block' : 'none';
       }
+      refreshSpecialOfferBtn();
     }
 
     function esSelR(id) {
@@ -8545,6 +8633,32 @@
       addTravelField('fuOnMyWayTemplate', 'On my way', 'on_my_way');
       addTravelField('fuRunningLateTemplate', 'Running late', 'running_late');
       container.appendChild(confirmBox);
+      const specialBox = document.createElement('div');
+      specialBox.style.cssText = 'background:#F9FAFB;border:1.5px solid var(--border);border-radius:12px;padding:12px;margin-bottom:10px';
+      const specialTitle = document.createElement('div');
+      specialTitle.style.cssText = 'font-size:12px;font-weight:800;margin-bottom:4px';
+      specialTitle.textContent = 'No-sale special offer';
+      const specialHint = document.createElement('div');
+      specialHint.style.cssText = 'font-size:11px;color:var(--muted);line-height:1.4;margin-bottom:8px';
+      specialHint.textContent = 'For a not-sold lead that has a phone number. [Product] becomes LeafFilter, permanent lighting, or our product when the lead has no product. You still tap Send yourself.';
+      const specialLabel = document.createElement('label');
+      specialLabel.style.cssText = 'font-size:10px;font-weight:700;color:var(--muted);display:block;margin:0 0 4px';
+      specialLabel.textContent = 'Special offer text';
+      specialLabel.setAttribute('for', 'fuSpecialOfferTemplate');
+      const specialTa = document.createElement('textarea');
+      specialTa.id = 'fuSpecialOfferTemplate';
+      specialTa.className = 'fi';
+      specialTa.style.cssText = 'font-size:12px;padding:8px;height:110px';
+      specialTa.value = (_localFuMsgs.special && _localFuMsgs.special.offer) || '';
+      specialTa.addEventListener('input', () => {
+        if (!_localFuMsgs.special || typeof _localFuMsgs.special !== 'object') _localFuMsgs.special = {};
+        _localFuMsgs.special.offer = specialTa.value;
+      });
+      specialBox.appendChild(specialTitle);
+      specialBox.appendChild(specialHint);
+      specialBox.appendChild(specialLabel);
+      specialBox.appendChild(specialTa);
+      container.appendChild(specialBox);
       const stepNames = {
         day1: 'Day 1 — sorry I missed you', day2: 'Day 1', day7: 'Day 7', day30: 'Day 30', seasonal: 'Seasonal',
         referral_install: 'Referral: after install', referral_reminder: 'Referral: reminder'
