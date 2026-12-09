@@ -681,6 +681,9 @@ where not exists (
 alter table public.leads add column if not exists footage numeric;
 alter table public.leads add column if not exists quote_items jsonb;
 
+-- Same column as migrations/2026-12-09_special_offer_texted_at.sql.
+alter table public.leads add column if not exists special_offer_texted_at timestamptz;
+
 -- ============================================================
 -- Done! Your tables are ready.
 -- ============================================================

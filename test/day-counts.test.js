@@ -19,6 +19,49 @@ function row(extra) {
   }, extra);
 }
 
+test('a not-sold day row shows Texted only after the special offer was tapped', () => {
+  const stamped = row({
+    id: 'ns',
+    customer_name: 'Linda Coleman',
+    status: 'not_sold',
+    sales_date: '2026-12-09',
+    special_offer_texted_at: '2026-12-09T19:22:00.000Z',
+    not_sold_reasons: { label: 'Price' }
+  });
+  const plain = row({
+    id: 'plain',
+    customer_name: 'Pat Smith',
+    status: 'not_sold',
+    sales_date: '2026-12-09'
+  });
+  const sold = row({
+    id: 'sold',
+    customer_name: 'Sold Sam',
+    status: 'sold',
+    sales_date: '2026-12-09',
+    sale_amount: 1000,
+    special_offer_texted_at: '2026-12-09T19:22:00.000Z'
+  });
+  const model = counts.buildCalendar([stamped, plain, sold], {
+    year: 2026,
+    month: 12,
+    today: '2026-12-09',
+    selected: '2026-12-09'
+  });
+  const linda = model.detail.find(item => item.name === 'Linda Coleman');
+  const pat = model.detail.find(item => item.name === 'Pat Smith');
+  const sam = model.detail.find(item => item.name === 'Sold Sam');
+  assert.equal(linda.specialTexted, true);
+  assert.equal(pat.specialTexted, false);
+  assert.equal(sam.specialTexted, false);
+  const html = counts.renderCalendar(model);
+  assert.match(html, /Linda Coleman/);
+  const lindaBlock = html.slice(html.indexOf('Linda Coleman'), html.indexOf('Pat Smith'));
+  assert.match(lindaBlock, /Texted/);
+  const patBlock = html.slice(html.indexOf('Pat Smith'), html.indexOf('Sold Sam'));
+  assert.equal(patBlock.includes('Texted'), false);
+});
+
 test('an appointment just before Eastern midnight counts on the previous day', () => {
   assert.equal(counts.etDayKey('2026-01-15T04:59:59.000Z'), '2026-01-14');
   assert.equal(counts.etDayKey('2026-01-15T05:00:00.000Z'), '2026-01-15');

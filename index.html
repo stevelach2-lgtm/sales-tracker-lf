@@ -3700,6 +3700,8 @@
             </label>
           </div>
           <button type="button" id="esSpecialOfferBtn" onclick="textSpecialOffer()" style="display:none;width:100%;margin-top:4px;background:#EFF6FF;color:#1D4ED8;border:1.5px solid #BFDBFE;border-radius:10px;font-family:'Inter',sans-serif;font-size:14px;font-weight:800;padding:12px;cursor:pointer">Text special offer</button>
+          <div id="esSpecialOfferNote" style="display:none;margin-top:6px;font-size:12px;font-weight:700;color:#1D4ED8;line-height:1.4"></div>
+          <button type="button" id="esSpecialOfferUndo" onclick="clearSpecialOfferTexted()" style="display:none;width:100%;margin-top:6px;background:transparent;color:#6B7280;border:none;font-family:'Inter',sans-serif;font-size:12px;font-weight:700;padding:6px;cursor:pointer;text-decoration:underline">Undo / clear</button>
         </div>
       </div>
 
@@ -4692,18 +4694,25 @@
     }
 
     function dayCalColumns() {
-      return 'id,customer_name,followup_name,product,status,sale_amount,is_cancelled,sales_date,appointment_at,job_number,not_sold_reasons(label)';
+      return 'id,customer_name,followup_name,product,status,sale_amount,is_cancelled,sales_date,appointment_at,job_number,not_sold_reasons(label),special_offer_texted_at';
     }
 
     function dayCalQuery(apply) {
       const full = dayCalColumns();
       const run = (cols) => apply(sb.from('leads').select(cols));
-      return run(full).then(res => {
-        if (res && res.error && /not_sold_reasons/i.test(res.error.message || '')) {
-          return run(full.replace(',not_sold_reasons(label)', ''));
+      function soften(res, cols) {
+        const msg = res && res.error ? String(res.error.message || '') : '';
+        if (/special_offer_texted_at/i.test(msg)) {
+          const nextCols = cols.replace(',special_offer_texted_at', '');
+          return run(nextCols).then(next => soften(next, nextCols));
+        }
+        if (/not_sold_reasons/i.test(msg)) {
+          const nextCols = cols.replace(',not_sold_reasons(label)', '');
+          return run(nextCols).then(next => soften(next, nextCols));
         }
         return res;
-      });
+      }
+      return run(full).then(res => soften(res, full));
     }
 
     async function loadDayCalendar() {
@@ -5580,7 +5589,8 @@
         plan: plan,
         stepLabel: stepLabel,
         customer_name: lead.customer_name || '',
-        followup_name: lead.followup_name || ''
+        followup_name: lead.followup_name || '',
+        specialOfferTextedAt: lead.status === 'not_sold' ? (lead.special_offer_texted_at || '') : ''
       };
     }
 
@@ -6249,19 +6259,27 @@
       await ensureUserId();
       const today = todayEtKey();
       const tail = 'is_cancelled,install_date,not_sold_reasons(label)';
-      const cols = 'id,user_id,status,sales_date,notes,product,customer_name,customer_phone,customer_address,followup_name,followup_phone,followup_date,followup_done,followup_status,followup_stopped_reason,referral_backfill_on,appointment_at,' + tail;
-      const noAppt = 'id,user_id,status,sales_date,notes,product,customer_name,customer_phone,customer_address,followup_name,followup_phone,followup_date,followup_done,followup_status,followup_stopped_reason,referral_backfill_on,' + tail;
-      const noBackfill = 'id,user_id,status,sales_date,notes,product,customer_name,customer_phone,customer_address,followup_name,followup_phone,followup_date,followup_done,followup_status,followup_stopped_reason,appointment_at,' + tail;
-      const shortCols = 'id,user_id,status,sales_date,notes,product,customer_name,customer_phone,customer_address,followup_name,followup_phone,followup_date,followup_done,' + tail;
+      const offerCol = ',special_offer_texted_at';
+      const cols = 'id,user_id,status,sales_date,notes,product,customer_name,customer_phone,customer_address,followup_name,followup_phone,followup_date,followup_done,followup_status,followup_stopped_reason,referral_backfill_on,appointment_at' + offerCol + ',' + tail;
+      const noAppt = 'id,user_id,status,sales_date,notes,product,customer_name,customer_phone,customer_address,followup_name,followup_phone,followup_date,followup_done,followup_status,followup_stopped_reason,referral_backfill_on' + offerCol + ',' + tail;
+      const noBackfill = 'id,user_id,status,sales_date,notes,product,customer_name,customer_phone,customer_address,followup_name,followup_phone,followup_date,followup_done,followup_status,followup_stopped_reason,appointment_at' + offerCol + ',' + tail;
+      const shortCols = 'id,user_id,status,sales_date,notes,product,customer_name,customer_phone,customer_address,followup_name,followup_phone,followup_date,followup_done' + offerCol + ',' + tail;
       const run = (list) => {
         let q = sb.from('leads').select(list).in('status', ['not_sold', 'sold', 'pending']);
         if (_userId) q = q.eq('user_id', _userId);
         return q;
       };
-      let res = await run(cols);
-      if (res.error && /appointment_at/i.test(res.error.message || '')) res = await run(noAppt);
-      if (res.error && /referral_backfill_on/i.test(res.error.message || '')) res = await run(noBackfill);
-      if (res.error && /followup_status|followup_stopped_reason/i.test(res.error.message || '')) res = await run(shortCols);
+      const runOffer = async (list) => {
+        let res = await run(list);
+        if (res.error && /special_offer_texted_at/i.test(res.error.message || '')) {
+          res = await run(list.replace(offerCol, ''));
+        }
+        return res;
+      };
+      let res = await runOffer(cols);
+      if (res.error && /appointment_at/i.test(res.error.message || '')) res = await runOffer(noAppt);
+      if (res.error && /referral_backfill_on/i.test(res.error.message || '')) res = await runOffer(noBackfill);
+      if (res.error && /followup_status|followup_stopped_reason/i.test(res.error.message || '')) res = await runOffer(shortCols);
       if (res.error) throw res.error;
       const leads = res.data || [];
       _fuDoNotTextPhones = fuDoNotTextPhones(leads);
@@ -6308,7 +6326,7 @@
           const badge = (r.plan.group === 'confirm' && r.product !== 'roofline' && r.product !== 'leaffilter') ? '' : productBadgeHtml(r.product);
           return '<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid #FDE68A">'
             + '<div style="flex:1;min-width:0">'
-            + '<div style="display:flex;align-items:center;gap:6px;min-width:0">' + badge + '<div style="font-size:14px;font-weight:800;color:#1F2937;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + escHtml(r.name) + '</div></div>'
+            + '<div style="display:flex;align-items:center;gap:6px;min-width:0">' + badge + '<div style="font-size:14px;font-weight:800;color:#1F2937;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + escHtml(r.name) + '</div>' + (r.specialOfferTextedAt ? '<span style="font-size:9px;font-weight:800;background:#EFF6FF;color:#1D4ED8;border-radius:4px;padding:1px 5px;flex-shrink:0">Texted</span>' : '') + '</div>'
             + '<div style="font-size:11px;color:#92400E">' + escHtml(r.reason) + ' · ' + escHtml(r.stepLabel) + (late ? ' · overdue' : '') + '</div>'
             + '</div>'
             + '<div style="display:flex;flex-direction:column;gap:6px;flex-shrink:0">'
@@ -6370,7 +6388,7 @@
             const doNotText = r.plan.bucket === 'done' && r.plan.stoppedReason === 'Do not text';
             const badge = (r.plan.group === 'confirm' && r.product !== 'roofline' && r.product !== 'leaffilter') ? '' : productBadgeHtml(r.product);
             return '<div class="fup-card ' + statusClass + '" onclick="openFu(\'' + r.id + '\')" style="cursor:pointer">'
-              + '<div class="fup-top"><div class="fup-name" style="display:flex;align-items:center;gap:6px">' + badge + '<span>' + escHtml(r.name) + '</span></div>'
+              + '<div class="fup-top"><div class="fup-name" style="display:flex;align-items:center;gap:6px">' + badge + '<span>' + escHtml(r.name) + '</span>' + (r.specialOfferTextedAt ? '<span style="font-size:9px;font-weight:800;background:#EFF6FF;color:#1D4ED8;border-radius:4px;padding:1px 5px">Texted</span>' : '') + '</div>'
               + '<div style="font-size:11px;font-weight:700;color:var(--muted)">' + escHtml(dateLabel) + '</div></div>'
               + '<div class="fup-reason" style="margin-bottom:8px">' + meta + '</div>'
               + (r.address ? '<div style="font-size:11px;color:var(--muted);margin:-2px 0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + mapsDirLink(r.address) + '</div>' : '')
@@ -6484,16 +6502,70 @@
       return fillFuMsg(tpl, fullName, repName, '', '');
     }
 
+    function specialOfferTextedLabel(iso) {
+      if (!iso) return '';
+      const d = new Date(iso);
+      if (isNaN(d.getTime())) return '';
+      const parts = new Intl.DateTimeFormat('en-US', {
+        timeZone: 'America/New_York',
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+        hour12: true
+      }).formatToParts(d);
+      const get = (type) => {
+        const part = parts.find(p => p.type === type);
+        return part ? part.value : '';
+      };
+      const month = get('month');
+      const day = get('day');
+      const hour = get('hour');
+      const minute = get('minute');
+      const period = String(get('dayPeriod') || '').toUpperCase();
+      if (!month || !day || !hour || !minute || !period) return '';
+      return 'Special offer texted ' + month + ' ' + day + ', ' + hour + ':' + minute + ' ' + period;
+    }
+
     function refreshSpecialOfferBtn() {
       const btn = document.getElementById('esSpecialOfferBtn');
       if (!btn) return;
+      const note = document.getElementById('esSpecialOfferNote');
+      const undo = document.getElementById('esSpecialOfferUndo');
       const phoneEl = document.getElementById('esNsFuPhone');
       const digits = String((phoneEl && phoneEl.value) || '').replace(/\D/g, '');
       const show = esStatus === 'not_sold' && digits.length >= 10;
+      const stamp = show && window._editLead ? window._editLead.special_offer_texted_at : '';
+      const texted = !!stamp;
       btn.style.display = show ? 'block' : 'none';
+      btn.textContent = texted ? 'Text again' : 'Text special offer';
+      btn.style.background = texted ? '#fff' : '#EFF6FF';
+      btn.style.color = texted ? '#4B5563' : '#1D4ED8';
+      btn.style.border = texted ? '1.5px solid #E5E7EB' : '1.5px solid #BFDBFE';
+      btn.style.fontWeight = texted ? '700' : '800';
+      if (note) {
+        note.style.display = texted ? 'block' : 'none';
+        note.textContent = texted ? specialOfferTextedLabel(stamp) : '';
+      }
+      if (undo) undo.style.display = texted ? 'block' : 'none';
     }
 
-    function textSpecialOffer() {
+    async function saveSpecialOfferStamp(stamp) {
+      const id = editLeadId || (window._editLead && window._editLead.id);
+      if (!id || !sb) return false;
+      const result = await writeLeadTolerant(
+        (row) => sb.from('leads').update(row).eq('id', id),
+        { special_offer_texted_at: stamp }
+      );
+      const kept = !!(result && result.saved && Object.prototype.hasOwnProperty.call(result.saved, 'special_offer_texted_at') && !result.error);
+      if (!kept) return false;
+      if (window._editLead && String(window._editLead.id) === String(id)) {
+        window._editLead.special_offer_texted_at = stamp;
+      }
+      return true;
+    }
+
+    async function textSpecialOffer() {
       const phoneEl = document.getElementById('esNsFuPhone');
       const nameEl = document.getElementById('esNsFuName');
       const phone = phoneEl ? phoneEl.value : '';
@@ -6504,6 +6576,18 @@
       const name = nameEl ? nameEl.value : '';
       const product = window._editLead ? window._editLead.product : null;
       openSmsComposer(phone, specialOfferMessage(name, product, _repName));
+      const saved = await saveSpecialOfferStamp(new Date().toISOString());
+      if (saved) refreshSpecialOfferBtn();
+    }
+
+    async function clearSpecialOfferTexted() {
+      const saved = await saveSpecialOfferStamp(null);
+      if (!saved) {
+        toast('Could not clear the special offer mark', 'err');
+        return;
+      }
+      refreshSpecialOfferBtn();
+      toast('Special offer mark cleared', 'ok');
     }
 
     function sendReviewSMS() {
@@ -7085,6 +7169,7 @@
         if (l.commission_paid) tags.push('<span style="font-size:9px;font-weight:700;background:#D1FAE5;color:#065F46;border-radius:4px;padding:1px 5px">COMM PAID</span>');
         if (l.is_cancelled) tags.push('<span style="font-size:9px;font-weight:700;background:#FEE2E2;color:#DC2626;border-radius:4px;padding:1px 5px">CANCELLED</span>');
         if (l.is_btd) tags.push('<span style="font-size:9px;font-weight:700;background:#FEF3C7;color:#92400E;border-radius:4px;padding:1px 5px">BANK TURN DOWN</span>');
+        if (!sold && l.special_offer_texted_at) tags.push('<span style="font-size:9px;font-weight:700;background:#EFF6FF;color:#1D4ED8;border-radius:4px;padding:1px 5px">Texted</span>');
         if (installToday) tags.push('<span style="font-size:9px;font-weight:700;background:#DCFCE7;color:#166534;border-radius:4px;padding:1px 5px">INSTALL TODAY</span>');
         if (linked) tags.push(`<span style="font-size:9px;font-weight:700;background:#EDE9FE;color:#5B21B6;border-radius:4px;padding:1px 5px">🔗 LINKED ×${linked.count}</span>`);
         const sub = [];
@@ -7288,7 +7373,7 @@
 
     // Unknown footage/quote_items (and other optional columns) are dropped and the write is retried.
     async function writeLeadTolerant(writeFn, payload, extraCols) {
-      const optional = ['footage', 'quote_items', 'par_price', 'retail_price', 'followup_status', 'followup_stopped_reason', 'drove_there'].concat(extraCols || []);
+      const optional = ['footage', 'quote_items', 'par_price', 'retail_price', 'followup_status', 'followup_stopped_reason', 'drove_there', 'special_offer_texted_at'].concat(extraCols || []);
       let row = Object.assign({}, payload);
       let result = await writeFn(row);
       for (let n = 0; result && result.error && n < optional.length; n++) {

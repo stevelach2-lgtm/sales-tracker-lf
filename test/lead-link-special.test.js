@@ -56,10 +56,25 @@ function leadRow(extra) {
 }
 
 function makeSb(state) {
+  state.updates = [];
   function from(table) {
-    const query = { table, action: 'select', filters: [], single: false };
+    const query = { table, action: 'select', filters: [], payload: null, single: false };
     function finish() {
-      if (query.action === 'upsert' || query.action === 'insert' || query.action === 'update' || query.action === 'delete') {
+      if (query.action === 'update') {
+        state.updates.push({ table, payload: query.payload, filters: query.filters.slice() });
+        const payload = query.payload || {};
+        if (state.missingColumn && Object.prototype.hasOwnProperty.call(payload, state.missingColumn)) {
+          return Promise.resolve({
+            data: null,
+            error: { message: "Could not find the '" + state.missingColumn + "' column of 'leads' in the schema cache" }
+          });
+        }
+        const idEq = query.filters.find(f => f[0] === 'eq' && f[1] === 'id');
+        const id = idEq ? idEq[2] : '';
+        if (state.leads && state.leads[id] && payload) Object.assign(state.leads[id], payload);
+        return Promise.resolve({ data: null, error: null });
+      }
+      if (query.action === 'upsert' || query.action === 'insert' || query.action === 'delete') {
         return Promise.resolve({ data: null, error: null });
       }
       if (query.single) {
@@ -84,7 +99,7 @@ function makeSb(state) {
         if (prop === 'single' || prop === 'maybeSingle') return () => { query.single = true; return finish(); };
         if (prop === 'insert') return () => { query.action = 'insert'; return chain; };
         if (prop === 'upsert') return () => { query.action = 'upsert'; return chain; };
-        if (prop === 'update') return () => { query.action = 'update'; return chain; };
+        if (prop === 'update') return (payload) => { query.action = 'update'; query.payload = payload; return chain; };
         if (prop === 'delete') return () => { query.action = 'delete'; return chain; };
         if (prop === 'eq') return (col, val) => { query.filters.push(['eq', col, val]); return chain; };
         return () => chain;
@@ -175,7 +190,7 @@ test('a not-sold lead with a phone shows Text special offer and builds the sms l
   assert.equal(btn.style.display, 'block');
   assert.equal(btn.textContent.trim(), 'Text special offer');
   await window.loadRepProfile();
-  window.textSpecialOffer();
+  await window.textSpecialOffer();
   assert.equal(opened.length, 1);
   assert.equal(opened[0].phone, '555-123-4567');
   assert.equal(opened[0].msg, SPECIAL_LINDA_LF);
@@ -259,4 +274,125 @@ test('an unknown lead id toasts, stays on the dashboard, and drops the param', a
   assert.ok(toasts.some(t => t.type === 'err' && /could not load lead/i.test(t.msg)));
   await settle();
   window.close();
+});
+
+test('tapping Text special offer stamps the lead and switches the button to Text again', async () => {
+  const window = loadWindow('https://sales-tracker-lf.vercel.app/', IPHONE_UA);
+  const document = window.document;
+  const opened = [];
+  window.openSmsComposer = (phone, msg) => { opened.push({ phone, msg }); };
+  const state = { session: session, leads: { 'lead-1': leadRow() } };
+  window.sb = makeSb(state);
+  await window.openLeadEdit('lead-1');
+  await window.loadRepProfile();
+  const before = Date.parse('2026-12-09T19:22:00.000Z');
+  const realNow = Date.now;
+  Date.now = () => before;
+  const RealDate = window.Date;
+  function FixedDate(...args) {
+    if (args.length === 0) return new RealDate(before);
+    return new RealDate(...args);
+  }
+  FixedDate.now = () => before;
+  FixedDate.UTC = RealDate.UTC;
+  FixedDate.parse = RealDate.parse;
+  FixedDate.prototype = RealDate.prototype;
+  window.Date = FixedDate;
+  try {
+    await window.textSpecialOffer();
+  } finally {
+    window.Date = RealDate;
+    Date.now = realNow;
+  }
+  assert.equal(opened.length, 1);
+  const writes = state.updates.filter(u => u.payload && Object.prototype.hasOwnProperty.call(u.payload, 'special_offer_texted_at'));
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].payload.special_offer_texted_at, '2026-12-09T19:22:00.000Z');
+  assert.deepEqual(writes[0].filters, [['eq', 'id', 'lead-1']]);
+  assert.equal(document.getElementById('esSpecialOfferBtn').textContent.trim(), 'Text again');
+  assert.equal(document.getElementById('esSpecialOfferNote').textContent, 'Special offer texted Dec 9, 2:22 PM');
+  assert.equal(document.getElementById('esSpecialOfferUndo').style.display, 'block');
+  assert.equal(document.getElementById('esSpecialOfferUndo').textContent.trim(), 'Undo / clear');
+
+  await window.clearSpecialOfferTexted();
+  const cleared = state.updates.filter(u => u.payload && Object.prototype.hasOwnProperty.call(u.payload, 'special_offer_texted_at'));
+  assert.equal(cleared[cleared.length - 1].payload.special_offer_texted_at, null);
+  assert.equal(document.getElementById('esSpecialOfferBtn').textContent.trim(), 'Text special offer');
+  assert.equal(document.getElementById('esSpecialOfferNote').style.display, 'none');
+  assert.equal(document.getElementById('esSpecialOfferUndo').style.display, 'none');
+  window.close();
+});
+
+test('a missing special_offer_texted_at column still opens the text and leaves the button alone', async () => {
+  const window = loadWindow('https://sales-tracker-lf.vercel.app/', IPHONE_UA);
+  const document = window.document;
+  const opened = [];
+  window.openSmsComposer = (phone, msg) => { opened.push(msg); };
+  const state = { session: session, missingColumn: 'special_offer_texted_at', leads: { 'lead-1': leadRow() } };
+  window.sb = makeSb(state);
+  await window.openLeadEdit('lead-1');
+  await window.textSpecialOffer();
+  assert.equal(opened.length, 1);
+  assert.equal(document.getElementById('esSpecialOfferBtn').textContent.trim(), 'Text special offer');
+  assert.equal(document.getElementById('esSpecialOfferNote').style.display, 'none');
+  assert.ok(state.updates.some(u => u.payload && u.payload.special_offer_texted_at));
+  assert.ok(state.updates.some(u => u.payload && !Object.prototype.hasOwnProperty.call(u.payload, 'special_offer_texted_at')));
+  window.close();
+});
+
+test('not-sold lead lists show Texted after the special offer was tapped', () => {
+  const window = loadWindow('https://sales-tracker-lf.vercel.app/', DESKTOP_UA);
+  const document = window.document;
+  const stamp = '2026-12-09T19:22:00.000Z';
+  window.renderHist([
+    leadRow({ special_offer_texted_at: stamp }),
+    leadRow({ id: 'plain', customer_name: 'Pat Smith', special_offer_texted_at: null }),
+    leadRow({ id: 'sold', status: 'sold', customer_name: 'Sold Sam', special_offer_texted_at: stamp })
+  ]);
+  const hist = document.getElementById('histList').innerHTML;
+  const lindaAt = hist.indexOf("openLeadEdit('lead-1')");
+  const patAt = hist.indexOf("openLeadEdit('plain')");
+  const soldAt = hist.indexOf("openLeadEdit('sold')");
+  assert.ok(lindaAt >= 0 && patAt > lindaAt && soldAt > patAt);
+  assert.match(hist.slice(lindaAt, patAt), /Texted/);
+  assert.equal(hist.slice(patAt, soldAt).includes('Texted'), false);
+  assert.equal(hist.slice(soldAt).includes('Texted'), false);
+
+  window.renderFollowUpList([
+    {
+      id: 'lead-1',
+      name: 'Linda Coleman',
+      phone: '5551234567',
+      reason: 'Price',
+      address: '',
+      product: 'leaffilter',
+      stepLabel: 'Day 1',
+      specialOfferTextedAt: stamp,
+      plan: { bucket: 'today', date: '2026-12-09', group: 'price', stoppedReason: '' }
+    },
+    {
+      id: 'plain',
+      name: 'Pat Smith',
+      phone: '5551234568',
+      reason: 'Price',
+      address: '',
+      product: 'leaffilter',
+      stepLabel: 'Day 1',
+      specialOfferTextedAt: '',
+      plan: { bucket: 'today', date: '2026-12-09', group: 'price', stoppedReason: '' }
+    }
+  ]);
+  const fu = document.getElementById('fuList').innerHTML;
+  const fuLinda = fu.slice(fu.indexOf('Linda Coleman'), fu.indexOf('Pat Smith'));
+  assert.match(fuLinda, /Texted/);
+  assert.equal(fu.slice(fu.indexOf('Pat Smith')).includes('Texted'), false);
+  window.close();
+});
+
+test('the special offer migration lets a rep stamp his own lead', () => {
+  const sql = fs.readFileSync(path.join(__dirname, '..', 'migrations', '2026-12-09_special_offer_texted_at.sql'), 'utf8');
+  assert.match(sql, /add column if not exists special_offer_texted_at timestamptz/i);
+  assert.match(sql, /grant select \(special_offer_texted_at\), update \(special_offer_texted_at\)\s+on table public\.leads to authenticated/i);
+  assert.match(sql, /using \(\(select auth\.uid\(\)\) = user_id\)/);
+  assert.match(sql, /with check \(\(select auth\.uid\(\)\) = user_id\)/);
 });
