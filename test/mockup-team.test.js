@@ -180,7 +180,7 @@ test('a team request sends a second variant and a missing favorite_team column s
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
       body: JSON.stringify({ lead_id: leadId, favorite_team: 'Philadelphia Eagles' })
     }), {
-      requireUser: async () => ({ user: { id: '22222222-2222-4222-8222-222222222222' }, token: 'token', response: null }),
+      requireUser: async () => ({ user: { id: '4823ce78-4e69-4a06-87ae-383d39a28446' }, token: 'token', response: null }),
       signPhoto: async () => 'https://signed.example/photo.jpg',
       fetch: async (url, options) => {
         captured = JSON.parse(options.body);
@@ -196,7 +196,7 @@ test('a team request sends a second variant and a missing favorite_team column s
           if (target.includes('favorite_team')) {
             return { ok: false, data: { message: "Could not find the 'favorite_team' column of 'leads' in the schema cache" } };
           }
-          return { ok: true, data: [{ id: leadId, user_id: '22222222-2222-4222-8222-222222222222', mockup_before_path: 'user/lead/before.jpg' }] };
+          return { ok: true, data: [{ id: leadId, user_id: '4823ce78-4e69-4a06-87ae-383d39a28446', mockup_before_path: 'user/lead/before.jpg' }] };
         }
         if (target.includes('/rest/v1/mockup_requests') && options && options.method === 'POST') {
           const row = JSON.parse(options.body);

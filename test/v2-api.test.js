@@ -161,12 +161,12 @@ test('a failed before-photo signature is saved as Couldn\'t make', async () => {
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
       body: JSON.stringify({ lead_id: leadId })
     }), {
-      requireUser: async () => ({ user: { id: '22222222-2222-4222-8222-222222222222' }, token: 'token', response: null }),
+      requireUser: async () => ({ user: { id: '4823ce78-4e69-4a06-87ae-383d39a28446' }, token: 'token', response: null }),
       signPhoto: async () => '',
       rest: async (url, options) => {
         if (options && options.method === 'PATCH') patches.push(JSON.parse(options.body));
         if (String(url).includes('/rest/v1/leads')) {
-          return { ok: true, data: [{ id: leadId, user_id: '22222222-2222-4222-8222-222222222222', mockup_before_path: 'user/lead/before.jpg' }] };
+          return { ok: true, data: [{ id: leadId, user_id: '4823ce78-4e69-4a06-87ae-383d39a28446', mockup_before_path: 'user/lead/before.jpg' }] };
         }
         return { ok: true, data: [] };
       }
@@ -201,7 +201,7 @@ test('the outgoing webhook sends the sender key and signs timestamp dot body', a
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token' },
       body: JSON.stringify({ lead_id: leadId })
     }), {
-      requireUser: async () => ({ user: { id: '22222222-2222-4222-8222-222222222222' }, token: 'token', response: null }),
+      requireUser: async () => ({ user: { id: '4823ce78-4e69-4a06-87ae-383d39a28446' }, token: 'token', response: null }),
       signPhoto: async () => 'https://signed.example/photo.jpg',
       fetch: async (url, options) => {
         captured = { url: url, headers: options.headers, body: options.body };
@@ -213,7 +213,7 @@ test('the outgoing webhook sends the sender key and signs timestamp dot body', a
           return { ok: true, data: [inserted] };
         }
         if (String(url).includes('/rest/v1/leads') && (!options || options.method !== 'PATCH')) {
-          return { ok: true, data: [{ id: leadId, user_id: '22222222-2222-4222-8222-222222222222', mockup_before_path: 'user/lead/before.jpg' }] };
+          return { ok: true, data: [{ id: leadId, user_id: '4823ce78-4e69-4a06-87ae-383d39a28446', mockup_before_path: 'user/lead/before.jpg' }] };
         }
         return { ok: true, data: [] };
       }

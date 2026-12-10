@@ -38,19 +38,37 @@ async function handlePost(request, deps) {
   const leadId = body.lead_id || body.leadId;
   if (!isUuid(leadId)) return json(400, { error: 'lead_id is required' });
 
-  const settingsRes = await restFn('/rest/v1/app_settings?user_id=eq.' + auth.user.id + '&select=mockups_enabled', {
+  let settingsRes = await restFn('/rest/v1/app_settings?user_id=eq.' + auth.user.id + '&select=mockups_enabled,mockup_webhook_url,mockup_upload_key', {
     token: auth.token,
     apikey: SUPABASE_ANON_KEY
   });
-  const settingsMsg = settingsRes && settingsRes.data && settingsRes.data.message ? String(settingsRes.data.message) : '';
+  let settingsMsg = settingsRes && settingsRes.data && settingsRes.data.message ? String(settingsRes.data.message) : '';
+  let botColumnsMissing = !settingsRes.ok && /mockup_webhook_url|mockup_upload_key/i.test(settingsMsg);
+  if (!settingsRes.ok && /mockups_enabled|mockup_webhook_url|mockup_upload_key/i.test(settingsMsg)) {
+    settingsRes = await restFn('/rest/v1/app_settings?user_id=eq.' + auth.user.id + '&select=mockups_enabled', {
+      token: auth.token,
+      apikey: SUPABASE_ANON_KEY
+    });
+    settingsMsg = settingsRes && settingsRes.data && settingsRes.data.message ? String(settingsRes.data.message) : '';
+    botColumnsMissing = true;
+  }
   const settingsMissing = !settingsRes.ok && /mockups_enabled/i.test(settingsMsg);
   const settingsRow = settingsRes.ok && Array.isArray(settingsRes.data) ? settingsRes.data[0] : null;
   if (!settingsMissing && settingsRow && settingsRow.mockups_enabled === false) {
     return json(200, { disabled: true, buttonLabel: '' });
   }
 
-  const webhook = (process.env.MOCKUP_WEBHOOK_URL || '').trim();
-  if (!webhook) return json(200, { notConfigured: true, buttonLabel: 'Not set up yet' });
+  const dispatch = v2.mockupDispatchTarget({
+    userId: auth.user.id,
+    ownerWebhook: process.env.MOCKUP_WEBHOOK_URL,
+    ownWebhook: botColumnsMissing ? '' : (settingsRow && settingsRow.mockup_webhook_url),
+    ownKey: botColumnsMissing ? '' : (settingsRow && settingsRow.mockup_upload_key)
+  });
+  if (!dispatch.call) {
+    if (dispatch.kind === 'not-configured') return json(200, { notConfigured: true, buttonLabel: 'Not set up yet' });
+    return json(200, { needsSetup: true, error: dispatch.error });
+  }
+  const webhook = dispatch.url;
 
   let leadRes = await restFn('/rest/v1/leads?id=eq.' + leadId + '&select=id,user_id,mockup_before_path,favorite_team', {
     token: auth.token,
@@ -64,7 +82,7 @@ async function handlePost(request, deps) {
     });
   }
   const lead = Array.isArray(leadRes.data) ? leadRes.data[0] : null;
-  if (!leadRes.ok || !lead) return json(404, { error: 'Lead not found' });
+  if (!leadRes.ok || !lead || (lead.user_id && lead.user_id !== auth.user.id)) return json(404, { error: 'Lead not found' });
 
   const teamChoice = v2.resolveMockupTeam({
     useRequested: Object.prototype.hasOwnProperty.call(body, 'favorite_team') || Object.prototype.hasOwnProperty.call(body, 'favoriteTeam'),
@@ -102,7 +120,9 @@ async function handlePost(request, deps) {
     return json(200, { status: 'failed', error: PHOTO_OPEN_ERROR });
   }
 
-  const signingSecret = (process.env.MOCKUP_UPLOAD_SECRET || '').trim();
+  const signingSecret = dispatch.kind === 'owner'
+    ? (process.env.MOCKUP_UPLOAD_SECRET || '').trim()
+    : String(settingsRow && settingsRow.mockup_upload_key || '').trim();
   if (!signingSecret) {
     await restFn('/rest/v1/leads?id=eq.' + leadId, {
       method: 'PATCH',
@@ -114,8 +134,8 @@ async function handlePost(request, deps) {
     return json(200, { status: 'failed', error: 'Mockup signing is not set up yet' });
   }
 
-  const webhookKey = (process.env.MOCKUP_WEBHOOK_KEY || '').trim();
-  if (!webhookKey) {
+  const webhookKey = dispatch.sendOwnerKey ? (process.env.MOCKUP_WEBHOOK_KEY || '').trim() : '';
+  if (dispatch.sendOwnerKey && !webhookKey) {
     await restFn('/rest/v1/leads?id=eq.' + leadId, {
       method: 'PATCH',
       token: auth.token,
@@ -170,7 +190,7 @@ async function handlePost(request, deps) {
       headers: Object.assign({
         'Content-Type': 'application/json',
         Accept: 'application/json'
-      }, webhookSenderHeaders(webhookKey), signed.headers),
+      }, dispatch.sendOwnerKey ? webhookSenderHeaders(webhookKey) : {}, signed.headers),
       body: rawBody,
       signal: AbortSignal.timeout(8000)
     });

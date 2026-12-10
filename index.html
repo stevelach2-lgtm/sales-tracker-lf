@@ -2778,6 +2778,29 @@
             <label class="fl">Night mockups</label>
             <button type="button" id="mockupEnabledToggle" data-mockup-toggle="on" onclick="toggleMockupsEnabled()" style="width:100%;min-height:44px;padding:12px;border:1.5px solid #86EFAC;border-radius:10px;background:#F0FDF4;color:#166534;font-family:'Inter',sans-serif;font-size:15px;font-weight:800;cursor:pointer;margin-bottom:8px">Night mockups: On</button>
             <div style="font-size:11px;color:var(--muted);line-height:1.4;margin-bottom:12px">On shows Night mockup on a lead and can make the picture. Off hides it. Nothing is generated and nothing is texted.</div>
+            <div id="ownMockupBot" style="margin-bottom:14px;padding:12px;border:1.5px solid var(--border);border-radius:12px;background:#F9FAFB">
+              <div style="font-size:14px;font-weight:800;margin-bottom:4px">Use my own mockup bot</div>
+              <div id="ownBotReferral" style="margin-bottom:8px"></div>
+              <div id="grokReferralEditor" style="display:none;margin-bottom:10px">
+                <label class="fl" for="grokReferralUrl">Grok referral link</label>
+                <input type="url" class="fi" id="grokReferralUrl" placeholder="https://" style="margin-bottom:8px;font-size:13px">
+                <button type="button" onclick="saveGrokReferral()" style="width:100%;min-height:44px;padding:12px;border:1.5px solid var(--border);border-radius:10px;background:#fff;color:#000;font-family:'Inter',sans-serif;font-size:13px;font-weight:700;cursor:pointer">Save Grok referral link</button>
+                <div style="font-size:11px;color:var(--muted);line-height:1.4;margin-top:6px">Only you can change this. Other reps see it as Set up Grok Bot.</div>
+              </div>
+              <label class="fl" for="mockupWebhookUrl">My bot's webhook URL</label>
+              <input type="url" class="fi" id="mockupWebhookUrl" placeholder="https://" inputmode="url" autocomplete="off" style="margin-bottom:8px;font-size:13px">
+              <button type="button" onclick="saveOwnMockupWebhook()" style="width:100%;min-height:44px;padding:12px;border:1.5px solid var(--border);border-radius:10px;background:#fff;color:#000;font-family:'Inter',sans-serif;font-size:13px;font-weight:700;cursor:pointer;margin-bottom:10px">Save webhook URL</button>
+              <label class="fl" for="mockupUploadKey">My upload key</label>
+              <input type="text" class="fi" id="mockupUploadKey" readonly autocomplete="off" spellcheck="false" style="margin-bottom:8px;font-size:12px">
+              <div style="display:flex;gap:8px;margin-bottom:8px">
+                <button type="button" onclick="copyOwnMockupKey()" style="flex:1;min-height:44px;padding:12px;border:1.5px solid var(--border);border-radius:10px;background:#fff;color:#000;font-family:'Inter',sans-serif;font-size:13px;font-weight:700;cursor:pointer">Copy key</button>
+                <button type="button" id="mockupKeyGenerate" onclick="generateOwnMockupKey()" style="flex:1;min-height:44px;padding:12px;border:none;border-radius:10px;background:var(--green);color:#fff;font-family:'Inter',sans-serif;font-size:13px;font-weight:700;cursor:pointer">Generate key</button>
+              </div>
+              <div style="font-size:12px;line-height:1.45;color:var(--text);margin-bottom:8px">1. Make a Grok Bot.<br>2. Create a routine triggered by a webhook, and paste the prompt below.<br>3. Paste that routine's webhook URL into the field above.<br>4. Save the upload key as a secret on the bot box at /home/box/secrets/mockup_upload_key.</div>
+              <label class="fl" for="mockupRoutinePrompt">Mockup prompt</label>
+              <textarea class="fi" id="mockupRoutinePrompt" readonly style="min-height:140px;margin-bottom:8px;font-size:12px"></textarea>
+              <button type="button" onclick="copyOwnMockupPrompt()" style="width:100%;min-height:44px;padding:12px;border:1.5px solid var(--border);border-radius:10px;background:#fff;color:#000;font-family:'Inter',sans-serif;font-size:13px;font-weight:700;cursor:pointer">Copy prompt</button>
+            </div>
             <label class="fl">Night mockup text</label>
             <textarea class="fi" id="mockupSmsTemplate" style="min-height:88px;margin-bottom:8px;font-size:13px"></textarea>
             <div style="font-size:11px;color:var(--muted);line-height:1.4;margin-bottom:8px">Used when you text a night lighting mockup. You still tap Send yourself. [First name] is the customer. [RepName] is the first name in My Profile.</div>
@@ -12359,7 +12382,11 @@
       if (!window.V2 || !window.V2.mockupFeatureState) {
         return { on: mockupsEnabled(), visible: mockupsEnabled(), canGenerate: mockupsEnabled() && mockupConfigured(), canText: mockupsEnabled(), buttonLabel: mockupConfigured() ? 'Night mockup' : 'Not set up yet' };
       }
-      return window.V2.mockupFeatureState({ settingOn: mockupsEnabled(), webhookConfigured: mockupConfigured() });
+      return window.V2.mockupFeatureState({
+        settingOn: mockupsEnabled(),
+        webhookConfigured: mockupConfigured(),
+        needsOwnBot: window._mockupNeedsOwnBot === true
+      });
     }
 
     function paintMockupEnabledToggle() {
@@ -12393,12 +12420,13 @@
       if (!feature.visible) return '';
       const lighting = leadProductKey(lead.product) === 'roofline';
       const label = feature.buttonLabel || 'Night mockup';
-      const ready = feature.canGenerate && lighting;
+      const ready = feature.canGenerate && lighting && !feature.needsOwnBot;
       const bg = ready ? 'var(--green)' : '#fff';
       const color = ready ? '#fff' : 'var(--text)';
       const border = ready ? 'none' : '1.5px solid var(--border)';
+      const blocked = !feature.canGenerate && !feature.needsOwnBot;
       return '<button type="button" class="appt-action" onclick="requestNightMockup(\'' + lead.id + '\')"'
-        + (feature.canGenerate ? '' : ' disabled')
+        + (blocked ? ' disabled' : '')
         + ' style="width:100%;margin-top:8px;background:' + bg + ';color:' + color + ';border:' + border + '">' + label + '</button>'
         + '<button type="button" class="appt-action" onclick="pickMockupPhoto(\'' + lead.id + '\')" style="width:100%;margin-top:6px;background:#fff;color:#166534;border:1.5px solid #86EFAC">Photo</button>';
     }
@@ -13121,9 +13149,169 @@
       await sendNightMockup(leadId, choice);
     }
 
+    function closeOwnMockupSetup() {
+      const el = document.getElementById('ownMockupSetup');
+      if (el) el.remove();
+    }
+
+    function openOwnMockupSettings() {
+      closeOwnMockupSetup();
+      if (typeof goTo === 'function') goTo('set');
+      const section = document.getElementById('smsConfigSection');
+      const icon = document.getElementById('smsIcon');
+      if (section) section.style.display = 'block';
+      if (icon) icon.style.transform = 'rotate(-180deg)';
+      const target = document.getElementById('ownMockupBot');
+      if (target && target.scrollIntoView) target.scrollIntoView({ block: 'start' });
+    }
+
+    function grokSetupLinkHtml() {
+      const link = window._grokReferralUrl || '';
+      if (!window.V2 || !window.V2.mockupWebhookUrlOk(link)) return '';
+      return '<a class="appt-action" data-grok-setup="1" href="' + escHtml(link) + '" target="_blank" rel="noopener noreferrer" style="display:block;text-align:center;text-decoration:none;background:#111827;color:#fff;border:none">Set up Grok Bot</a>'
+        + '<div style="font-size:12px;color:var(--muted);line-height:1.4;margin-top:8px">' + escHtml(window.V2.MOCKUP_REFERRAL_NOTE) + '</div>';
+    }
+
+    function openOwnMockupSetup() {
+      closeOwnMockupSetup();
+      const el = document.createElement('div');
+      el.id = 'ownMockupSetup';
+      el.setAttribute('role', 'dialog');
+      el.setAttribute('aria-modal', 'true');
+      el.style.cssText = 'position:fixed;inset:0;z-index:10060;background:rgba(15,23,42,.45);display:flex;align-items:flex-end;justify-content:center';
+      el.addEventListener('click', (event) => { if (event.target === el) closeOwnMockupSetup(); });
+      const message = (window.V2 && window.V2.MOCKUP_SETUP_POPUP) || 'Night mockups run on your own Grok Bot. Set one up in a few minutes, then paste its webhook in Settings.';
+      el.innerHTML = '<div style="width:100%;max-width:480px;background:#fff;border-radius:18px 18px 0 0;padding:16px 16px calc(20px + env(safe-area-inset-bottom));box-shadow:0 -8px 30px rgba(0,0,0,.18)">'
+        + '<div style="font-size:17px;font-weight:900;margin-bottom:8px">Night mockup</div>'
+        + '<div style="font-size:14px;line-height:1.45;margin-bottom:12px">' + escHtml(message) + '</div>'
+        + grokSetupLinkHtml()
+        + '<button type="button" class="appt-action" data-open-mockup-settings="1" onclick="openOwnMockupSettings()" style="width:100%;margin-top:8px;background:var(--green);color:#fff;border:none">Open Settings</button>'
+        + '<button type="button" class="appt-action" onclick="closeOwnMockupSetup()" style="width:100%;margin-top:8px;background:#fff;color:#374151;border:1.5px solid var(--border)">Not now</button>'
+        + '</div>';
+      document.body.appendChild(el);
+    }
+
+    function paintOwnBotReferral() {
+      const el = document.getElementById('ownBotReferral');
+      if (!el) return;
+      if (window._mockupIsOwner) { el.innerHTML = ''; return; }
+      el.innerHTML = grokSetupLinkHtml();
+    }
+
+    function paintOwnMockupBot(body) {
+      const info = body || {};
+      window._mockupIsOwner = !!info.isOwner;
+      window._grokReferralUrl = info.grokReferralUrl || '';
+      const editor = document.getElementById('grokReferralEditor');
+      if (editor) editor.style.display = info.isOwner ? 'block' : 'none';
+      const referral = document.getElementById('grokReferralUrl');
+      if (referral && info.isOwner && document.activeElement !== referral) referral.value = info.grokReferralUrl || '';
+      const urlInput = document.getElementById('mockupWebhookUrl');
+      if (urlInput && document.activeElement !== urlInput) urlInput.value = info.ownWebhook || '';
+      const keyInput = document.getElementById('mockupUploadKey');
+      if (keyInput) keyInput.value = info.uploadKey || '';
+      const generate = document.getElementById('mockupKeyGenerate');
+      if (generate) generate.textContent = info.uploadKey ? 'Regenerate key' : 'Generate key';
+      paintOwnBotReferral();
+      const prompt = document.getElementById('mockupRoutinePrompt');
+      if (prompt && window.V2 && window.V2.mockupRoutinePrompt) prompt.value = window.V2.mockupRoutinePrompt(location.origin);
+    }
+
+    async function ownMockupSession() {
+      const session = await mileageSession();
+      if (!session) { toast('Sign in first', 'err'); return null; }
+      return session;
+    }
+
+    async function saveOwnMockupWebhook() {
+      const input = document.getElementById('mockupWebhookUrl');
+      const raw = String((input && input.value) || '').trim();
+      if (raw && window.V2 && !window.V2.mockupWebhookUrlOk(raw)) { toast('Use a full https address', 'err'); return; }
+      const session = await ownMockupSession();
+      if (!session) return;
+      try {
+        const res = await fetch('/api/mockup-bot', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + session.access_token, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ webhook_url: raw })
+        });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok || body.error) { toast(body.error || 'Could not save the webhook', 'err'); return; }
+        toast('Webhook saved', 'ok');
+        loadMockupConfig(true);
+      } catch (e) {
+        toast('Could not save the webhook', 'err');
+      }
+    }
+
+    async function saveGrokReferral() {
+      const input = document.getElementById('grokReferralUrl');
+      const raw = String((input && input.value) || '').trim();
+      if (raw && window.V2 && !window.V2.mockupWebhookUrlOk(raw)) { toast('Use a full https address', 'err'); return; }
+      const session = await ownMockupSession();
+      if (!session) return;
+      try {
+        const res = await fetch('/api/mockup-bot', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + session.access_token, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ grok_referral_url: raw })
+        });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok || body.error) { toast(body.error || 'Could not save the link', 'err'); return; }
+        toast('Grok referral link saved', 'ok');
+        loadMockupConfig(true);
+      } catch (e) {
+        toast('Could not save the link', 'err');
+      }
+    }
+
+    async function generateOwnMockupKey() {
+      const session = await ownMockupSession();
+      if (!session) return;
+      try {
+        const res = await fetch('/api/mockup-key', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + session.access_token }
+        });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok || body.error || !body.upload_key) { toast(body.error || 'Could not make a key', 'err'); return; }
+        const keyInput = document.getElementById('mockupUploadKey');
+        if (keyInput) keyInput.value = body.upload_key;
+        const generate = document.getElementById('mockupKeyGenerate');
+        if (generate) generate.textContent = 'Regenerate key';
+        toast('Upload key ready. Copy it into your bot.', 'ok');
+      } catch (e) {
+        toast('Could not make a key', 'err');
+      }
+    }
+
+    async function copyTextValue(value, okMessage) {
+      const text = String(value || '');
+      if (!text) { toast('Nothing to copy yet', 'err'); return; }
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(text);
+        else { toast('Copy is not available on this phone', 'err'); return; }
+        toast(okMessage, 'ok');
+      } catch (e) {
+        toast('Copy is not available on this phone', 'err');
+      }
+    }
+
+    function copyOwnMockupKey() {
+      const keyInput = document.getElementById('mockupUploadKey');
+      copyTextValue(keyInput && keyInput.value, 'Key copied');
+    }
+
+    function copyOwnMockupPrompt() {
+      const prompt = document.getElementById('mockupRoutinePrompt');
+      copyTextValue(prompt && prompt.value, 'Prompt copied');
+    }
+
     async function requestNightMockup(leadId) {
       const feature = mockupFeature();
-      if (!feature.visible || !feature.canGenerate) return;
+      if (!feature.visible) return;
+      if (feature.needsOwnBot) { openOwnMockupSetup(); return; }
+      if (!feature.canGenerate) return;
       openMockupTeamSheet(leadId);
     }
 
@@ -13144,6 +13332,12 @@
           try { localStorage.setItem('cc_mockup_enabled', 'false'); } catch (e) {}
           paintMockupEnabledToggle();
           toast('Night mockups are off', 'err');
+          renderScheduleV2();
+          return;
+        }
+        if (body.needsSetup) {
+          window._mockupNeedsOwnBot = true;
+          openOwnMockupSetup();
           renderScheduleV2();
           return;
         }
@@ -13266,6 +13460,9 @@
       const el = document.getElementById('mockupSmsTemplate');
       if (el && document.activeElement !== el) el.value = mockupSmsTemplate();
       paintMockupEnabledToggle();
+      const prompt = document.getElementById('mockupRoutinePrompt');
+      if (prompt && window.V2 && window.V2.mockupRoutinePrompt) prompt.value = window.V2.mockupRoutinePrompt(location.origin);
+      paintOwnBotReferral();
     }
 
     function saveMockupSmsTemplate() {
@@ -13501,15 +13698,17 @@
       } catch (e) {}
     }
 
-    async function loadMockupConfig() {
-      if (window._mockupConfigured != null || window._v2Preview) return;
+    async function loadMockupConfig(force) {
+      if (!force && (window._mockupConfigured != null || window._v2Preview)) return;
       try {
         const session = await mileageSession();
         if (!session) return;
         const res = await fetch('/api/mockup-config', { headers: { Authorization: 'Bearer ' + session.access_token } });
         if (!res.ok) return;
         const body = await res.json();
-        window._mockupConfigured = !!body.webhookConfigured;
+        window._mockupNeedsOwnBot = !!body.needsOwnBot;
+        window._mockupConfigured = body.needsOwnBot ? true : !!body.webhookConfigured;
+        paintOwnMockupBot(body);
         renderScheduleV2();
       } catch (e) {}
     }
