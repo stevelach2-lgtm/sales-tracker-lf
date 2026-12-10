@@ -456,6 +456,37 @@ describe('text any of today\'s pending appointments', { concurrency: false }, ()
     assert.equal(sheet.querySelector('[data-appt-text="confirm"]').textContent.trim(), 'Confirm');
     window.closeApptTextChooser();
 
+    const ritaMenu = () => restRow('preview-rita').querySelector('.today-more');
+    let menu = ritaMenu();
+    menu.open = true;
+    assert.equal(menu.open, true);
+    window.scrollTo = () => {};
+    menu.querySelector('button').click();
+    assert.equal(document.getElementById('p-quote').classList.contains('active'), true);
+    assert.equal(document.querySelector('#todayCard details.today-more[open]'), null);
+
+    menu = ritaMenu();
+    menu.open = true;
+    menu.querySelector('button[onclick*="requestNightMockup"]').click();
+    assert.equal(menu.open, false);
+    assert.equal(document.querySelector('#todayCard details.today-more[open]'), null);
+    assert.ok(document.getElementById('mockupTeamSheet'));
+    window.closeMockupTeamSheet();
+
+    menu = ritaMenu();
+    menu.open = true;
+    menu.querySelector('button[onclick*="pickMockupPhoto"]').click();
+    assert.equal(menu.open, false);
+
+    menu = ritaMenu();
+    menu.open = true;
+    document.body.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    assert.equal(menu.open, false);
+
+    menu.open = true;
+    document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    assert.equal(menu.open, false);
+
     const raw = fs.readFileSync(htmlPath, 'utf8');
     const choice = raw.slice(raw.indexOf('function apptConfirmChoice'), raw.indexOf('function paintApptTextChooser'));
     assert.match(choice, /fuApptConfirmState/);
