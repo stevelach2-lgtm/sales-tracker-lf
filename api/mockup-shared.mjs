@@ -1,6 +1,8 @@
 // Night mockup contract shared by the notify and upload functions.
-// Style line, exact: warm-white individual pinpoint lights, evenly spaced about
-// every 12 inches along the eaves and roofline, never a continuous strip.
+// The warm white image uses v2.MOCKUP_STYLE (dusk sky, pinpoint LEDs about
+// every 12 inches, medium brightness, soft wash on the siding).
+// A chosen team adds a second variant with the same look and that team's colors.
+// "No team given" sends only the warm white variant.
 //
 // Bob's webhook receives POST application/json.
 // Sender key: Authorization: Bearer $MOCKUP_WEBHOOK_KEY
@@ -18,14 +20,14 @@
 //   "lead_id": "uuid",
 //   "request_id": "uuid",
 //   "photo_url": "https://...signed, about 2 hours",
-//   "style": {
-//     "color": "warm-white",
-//     "lights": "individual pinpoint lights",
-//     "spacing": "evenly spaced about every 12 inches along the eaves and roofline",
-//     "never": "a continuous strip",
-//     "notes": "<MOCKUP_STYLE>"
-//   }
+//   "style": { "color": "warm-white", "notes": "<MOCKUP_STYLE>", "...": "dusk, spacing, brightness" },
+//   "team": null or { "name": "Philadelphia Eagles", "colors": ["midnight green", "white", "silver"], "pattern": "..." },
+//   "variants": [
+//     { "key": "warm", "style": { } },
+//     { "key": "team", "style": { } }
+//   ]
 // }
+// variants has only the warm entry when no team was given.
 //
 // Bob calls back POST /api/mockup-upload with header Authorization: Bearer $MOCKUP_UPLOAD_SECRET
 // (or X-Mockup-Secret). The image stays in the JSON body and must decode to 3 MB or less
@@ -37,8 +39,12 @@
 //   "status": "in_progress" | "ready" | "failed",
 //   "error": "reason, required when status is failed",
 //   "image_base64": "required when status is ready",
-//   "content_type": "image/jpeg" | "image/png"
+//   "content_type": "image/jpeg" | "image/png",
+//   "variant": "warm (default) or team",
+//   "team_image_base64": "optional second image on the same ready call"
 // }
+// variant "team" stores after-team.jpg and does not replace the warm white file.
+// A ready call without variant still stores the warm white after.jpg.
 
 import { createRequire } from 'module';
 import { createHmac, timingSafeEqual } from 'crypto';
@@ -67,14 +73,53 @@ function secretOk(request) {
   return timingSafeEqual(a, b);
 }
 
-function stylePayload() {
+function warmStylePayload() {
   return {
+    sky: 'dusk',
+    sky_detail: 'rich deep blue to purple twilight with a faint warm glow at the horizon, not full dark night',
     color: 'warm-white',
-    lights: 'individual pinpoint lights',
-    spacing: 'evenly spaced about every 12 inches along the eaves and roofline',
-    never: 'a continuous strip',
+    kelvin: '2700-3000K',
+    lights: 'individual pinpoint LEDs',
+    spacing: 'about every 12 inches, tight along every eave, soffit, and gable rake edge',
+    brightness: 'medium',
+    wash: 'a visible but soft wash about 1-2 feet down the siding below each eave',
+    bloom: 'modest bloom, no big glare or starbursts',
+    keep: 'the exact same house, angle, framing, materials, and landscaping',
+    never: 'a continuous strip, people, text, logos, or a date stamp',
     notes: v2.MOCKUP_STYLE
   };
+}
+
+function stylePayload(team) {
+  var warm = warmStylePayload();
+  if (!team) return warm;
+  var resolved = team.skip === false && team.notes ? team : v2.resolveMockupTeam(team.teamId != null || team.useRequested ? team : { requested: team.name || team.requested || team, other: team.other, stored: team.stored });
+  if (!resolved || resolved.skip) return warm;
+  return {
+    sky: warm.sky,
+    sky_detail: warm.sky_detail,
+    color: resolved.colors && resolved.colors.length ? resolved.colors.join(', ') : resolved.name,
+    lights: warm.lights,
+    spacing: warm.spacing,
+    brightness: warm.brightness,
+    wash: warm.wash,
+    bloom: warm.bloom,
+    keep: warm.keep,
+    never: warm.never,
+    team: resolved.name,
+    pattern: resolved.pattern,
+    notes: resolved.notes
+  };
+}
+
+function mockupJobVariants(team) {
+  var resolved = null;
+  if (team && team.skip === false) resolved = team;
+  else if (team && team.skip !== true) resolved = v2.resolveMockupTeam(team);
+  if (resolved && resolved.skip) resolved = null;
+  var variants = [{ key: 'warm', style: stylePayload(null) }];
+  if (resolved) variants.push({ key: 'team', style: stylePayload(resolved) });
+  return { team: resolved, variants: variants };
 }
 
 function signMockupBody(rawBody, secret, nowMs) {
@@ -121,6 +166,6 @@ async function rest(path, options) {
 }
 
 export {
-  v2, json, isUuid, secretOk, stylePayload, signMockupBody, webhookSenderHeaders,
+  v2, json, isUuid, secretOk, stylePayload, mockupJobVariants, signMockupBody, webhookSenderHeaders,
   WEBHOOK_SENDER_HEADER, serviceKey, rest, SUPABASE_URL, SUPABASE_ANON_KEY
 };

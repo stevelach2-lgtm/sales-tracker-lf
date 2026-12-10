@@ -2775,7 +2775,10 @@
             <label class="fl">Referral app link</label>
             <input type="url" class="fi" id="fuReferralLink" value="" placeholder="Your referral link" style="margin-bottom:8px;font-size:12px">
             <button type="button" onclick="saveReferralLinkSetting()" style="width:100%;padding:12px;border:1.5px solid var(--border);border-radius:10px;background:#fff;color:#000;font-family:'Inter',sans-serif;font-size:13px;font-weight:700;cursor:pointer;margin-bottom:12px">Save referral link</button>
-            <label class="fl">Night mockup</label>
+            <label class="fl">Night mockups</label>
+            <button type="button" id="mockupEnabledToggle" data-mockup-toggle="on" onclick="toggleMockupsEnabled()" style="width:100%;min-height:44px;padding:12px;border:1.5px solid #86EFAC;border-radius:10px;background:#F0FDF4;color:#166534;font-family:'Inter',sans-serif;font-size:15px;font-weight:800;cursor:pointer;margin-bottom:8px">Night mockups: On</button>
+            <div style="font-size:11px;color:var(--muted);line-height:1.4;margin-bottom:12px">On shows Night mockup on a lead and can make the picture. Off hides it. Nothing is generated and nothing is texted.</div>
+            <label class="fl">Night mockup text</label>
             <textarea class="fi" id="mockupSmsTemplate" style="min-height:88px;margin-bottom:8px;font-size:13px"></textarea>
             <div style="font-size:11px;color:var(--muted);line-height:1.4;margin-bottom:8px">Used when you text a night lighting mockup. You still tap Send yourself. [First name] is the customer. [RepName] is the first name in My Profile.</div>
             <button type="button" onclick="saveMockupSmsTemplate()" style="width:100%;padding:12px;border:1.5px solid var(--border);border-radius:10px;background:#fff;color:#000;font-family:'Inter',sans-serif;font-size:13px;font-weight:700;cursor:pointer;margin-bottom:12px">Save night mockup text</button>
@@ -3729,8 +3732,9 @@
       <img id="mockupAfter" alt="After, night view with evenly spaced pinpoint lights">
     </div>
     <div style="padding:8px 12px 14px">
+      <div id="mockupVariantBar" style="display:flex;gap:6px;margin-bottom:8px"></div>
       <input id="mockupSlider" type="range" min="0" max="100" value="50" aria-label="Before and after slider" oninput="mockupSlide(this.value)" style="width:100%;margin-bottom:6px">
-      <div style="font-size:11px;line-height:1.4;color:#D6DCE8">Drag to compare. warm-white individual pinpoint lights, evenly spaced about every 12 inches along the eaves and roofline, never a continuous strip. Text opens Messages with the note filled in. If the image copied, long-press and tap Paste.</div>
+      <div style="font-size:11px;line-height:1.4;color:#D6DCE8">Drag to compare the daytime photo with the dusk picture. Warm white is the usual look. Team colors are a second picture when they named a team. Text opens Messages. If the image copied, long-press and tap Paste.</div>
       <div id="mockupViewerMeta" style="font-size:11px;color:#9AA6C0;margin-top:4px"></div>
       <div id="mockupAsk" style="display:none;margin-top:8px;background:#111827;border-radius:12px;padding:10px">
         <div style="font-weight:800;margin-bottom:6px">Did you send the mockup?</div>
@@ -9515,8 +9519,10 @@
       const full = 'id,customer_name,customer_address,customer_phone,appointment_at,sf_opportunity_name,notes,status,product,sale_type,lead_type,lead_id,lead_code,pay_push_weeks,followup_stopped_reason,followup_phone,is_cancelled';
       const base = 'id,customer_name,customer_address,customer_phone,appointment_at,sf_opportunity_name,notes,status,product,sale_type,lead_type,lead_id,lead_code,pay_push_weeks';
       const withMockup = full + ',lat,lng,mockup_status,mockup_before_path,mockup_after_path,mockup_error,mockup_texted_at';
+      const withTeam = withMockup + ',favorite_team,mockup_team_after_path';
       const run = (cols) => sb.from('leads').select(cols).eq('status', 'pending').order('appointment_at', { ascending: true });
-      let res = await run(withMockup);
+      let res = await run(withTeam);
+      if (res.error && /favorite_team|mockup_team_after_path/i.test(res.error.message || '')) res = await run(withMockup);
       if (res.error && /lat|lng|mockup_/i.test(res.error.message || '')) res = await run(full);
       if (res.error && /followup_stopped_reason|followup_phone|is_cancelled/i.test(res.error.message || '')) res = await run(base);
       if (res.error) {
@@ -10220,6 +10226,7 @@
         if (data.admin_in_opening != null) localStorage.setItem('cc_admin_in_opening', data.admin_in_opening ? 'true' : 'false');
         if (data.overage_pct_leaffilter != null) localStorage.setItem('cc_overage_pct_leaffilter', String(data.overage_pct_leaffilter));
         if (data.overage_pct_roofline != null) localStorage.setItem('cc_overage_pct_roofline', String(data.overage_pct_roofline));
+        if (data.mockups_enabled != null) localStorage.setItem('cc_mockup_enabled', data.mockups_enabled ? 'true' : 'false');
         if (Array.isArray(data.price_list_leaffilter) && data.price_list_leaffilter.length) {
           localStorage.setItem('cc_price_list', JSON.stringify(data.price_list_leaffilter));
         }
@@ -10233,6 +10240,8 @@
           localStorage.removeItem('cc_opening_pct');
         }
         loadQuoteSettings();
+        if (typeof paintMockupEnabledToggle === 'function') paintMockupEnabledToggle();
+        if (typeof renderScheduleV2 === 'function') renderScheduleV2();
         if (migrated) await syncSettingsToSupabase();
       } catch (e) { /* silent — localStorage defaults still apply */ }
     }
@@ -10269,6 +10278,7 @@
         if (localStorage.getItem('cc_admin_in_opening') != null) row.admin_in_opening = localStorage.getItem('cc_admin_in_opening') === 'true';
         if (localStorage.getItem(overageStorageKey('leaffilter')) != null) row.overage_pct_leaffilter = overagePctFor('leaffilter');
         if (localStorage.getItem(overageStorageKey('roofline')) != null) row.overage_pct_roofline = overagePctFor('roofline');
+        if (localStorage.getItem('cc_mockup_enabled') != null) row.mockups_enabled = localStorage.getItem('cc_mockup_enabled') !== 'false';
         const putList = (col, key) => {
           const raw = localStorage.getItem(key);
           if (!raw) return;
@@ -10281,7 +10291,7 @@
         putList('price_list_roofline', 'cc_price_list_roofline');
         // New columns may not be migrated yet. Drop whichever the database
         // rejects and save the rest. Do not fill the gap with defaults.
-        const optional = ['overage_pct_leaffilter', 'overage_pct_roofline', 'price_list_leaffilter', 'price_list_roofline'];
+        const optional = ['overage_pct_leaffilter', 'overage_pct_roofline', 'price_list_leaffilter', 'price_list_roofline', 'mockups_enabled'];
         let payload = row;
         let result = await sb.from('app_settings').upsert(payload);
         for (let n = 0; result && result.error && n < optional.length; n++) {
@@ -10872,6 +10882,7 @@
       'cc_overage_pct_roofline',
       'cc_opening_retired',
       'cc_mockup_sms',
+      'cc_mockup_enabled',
       'commGoal',
       'bl_nvpil',
       'bl_slg',
@@ -12337,21 +12348,64 @@
       return window._mockupConfigured !== false;
     }
 
+    function mockupsEnabled() {
+      try {
+        if (localStorage.getItem('cc_mockup_enabled') === 'false') return false;
+      } catch (e) {}
+      return true;
+    }
+
+    function mockupFeature() {
+      if (!window.V2 || !window.V2.mockupFeatureState) {
+        return { on: mockupsEnabled(), visible: mockupsEnabled(), canGenerate: mockupsEnabled() && mockupConfigured(), canText: mockupsEnabled(), buttonLabel: mockupConfigured() ? 'Night mockup' : 'Not set up yet' };
+      }
+      return window.V2.mockupFeatureState({ settingOn: mockupsEnabled(), webhookConfigured: mockupConfigured() });
+    }
+
+    function paintMockupEnabledToggle() {
+      const btn = document.getElementById('mockupEnabledToggle');
+      if (!btn) return;
+      const on = mockupsEnabled();
+      btn.setAttribute('data-mockup-toggle', on ? 'on' : 'off');
+      btn.textContent = on ? 'Night mockups: On' : 'Night mockups: Off';
+      btn.style.background = on ? '#F0FDF4' : '#F3F4F6';
+      btn.style.color = on ? '#166534' : '#374151';
+      btn.style.borderColor = on ? '#86EFAC' : 'var(--border)';
+    }
+
+    function toggleMockupsEnabled() {
+      const next = !mockupsEnabled();
+      try { localStorage.setItem('cc_mockup_enabled', next ? 'true' : 'false'); } catch (e) {}
+      paintMockupEnabledToggle();
+      if (!next) {
+        Object.keys(_mockupWatch || {}).forEach(id => { clearInterval(_mockupWatch[id]); delete _mockupWatch[id]; });
+        if (typeof closeMockupViewer === 'function') closeMockupViewer();
+      }
+      if (typeof syncSettingsToSupabase === 'function') syncSettingsToSupabase();
+      if (typeof renderScheduleV2 === 'function') renderScheduleV2();
+      if (window._editLead && typeof renderLeadMockup === 'function') renderLeadMockup(window._editLead);
+      toast(next ? 'Night mockups are on' : 'Night mockups are off', 'ok');
+    }
+
     function nightButtonHtml(lead) {
       if (!lead || !lead.id) return '';
+      const feature = mockupFeature();
+      if (!feature.visible) return '';
       const lighting = leadProductKey(lead.product) === 'roofline';
-      const label = mockupConfigured() ? 'Night mockup' : 'Not set up yet';
-      const bg = lighting && mockupConfigured() ? 'var(--green)' : '#fff';
-      const color = lighting && mockupConfigured() ? '#fff' : 'var(--text)';
-      const border = lighting && mockupConfigured() ? 'none' : '1.5px solid var(--border)';
+      const label = feature.buttonLabel || 'Night mockup';
+      const ready = feature.canGenerate && lighting;
+      const bg = ready ? 'var(--green)' : '#fff';
+      const color = ready ? '#fff' : 'var(--text)';
+      const border = ready ? 'none' : '1.5px solid var(--border)';
       return '<button type="button" class="appt-action" onclick="requestNightMockup(\'' + lead.id + '\')"'
-        + (mockupConfigured() ? '' : ' disabled')
+        + (feature.canGenerate ? '' : ' disabled')
         + ' style="width:100%;margin-top:8px;background:' + bg + ';color:' + color + ';border:' + border + '">' + label + '</button>'
         + '<button type="button" class="appt-action" onclick="pickMockupPhoto(\'' + lead.id + '\')" style="width:100%;margin-top:6px;background:#fff;color:#166534;border:1.5px solid #86EFAC">Photo</button>';
     }
 
     function mockupBadgeHtml(lead) {
       if (!lead || !window.V2) return '';
+      if (!mockupFeature().visible) return '';
       const label = window.V2.mockupStatusLabel(lead.mockup_status);
       if (!label) return '';
       if (lead.mockup_status === 'ready') {
@@ -12619,7 +12673,8 @@
 
     function todayMoreHtml(lead, open) {
       const quote = '<button type="button" class="appt-action" onclick="startAppointment(\'' + lead.id + '\')" style="background:#fff;color:#166534;border:1.5px solid #86EFAC">Quote</button>';
-      const failed = lead.mockup_status === 'failed' && lead.mockup_error
+      const feature = mockupFeature();
+      const failed = feature.visible && feature.canGenerate && lead.mockup_status === 'failed' && lead.mockup_error
         ? '<div class="v2-flag">' + escHtml(lead.mockup_error) + '</div><button type="button" class="appt-action" onclick="requestNightMockup(\'' + lead.id + '\')" style="background:#fff;border:1.5px solid #FCD34D">Try again</button>'
         : '';
       return '<details class="today-more" data-more-id="' + escHtml(lead.id) + '"' + (open ? ' open' : '') + '>'
@@ -12853,20 +12908,74 @@
     }
 
     function mockupPanelHtml(lead) {
-      if (!lead) return '';
+      if (!lead || !mockupFeature().visible) return '';
       const reason = lead.mockup_status === 'failed' && lead.mockup_error ? '<div class="v2-flag">' + escHtml(lead.mockup_error) + '</div>' : '';
       return '<div style="margin-top:8px">' + mockupBadgeHtml(lead) + reason + nightButtonHtml(lead) + '</div>';
+    }
+
+    function mockupTeamSelectHtml(lead) {
+      const teams = (window.V2 && window.V2.MOCKUP_TEAMS) || [];
+      const stored = lead && lead.favorite_team;
+      const known = window.V2 && stored ? window.V2.findMockupTeam(stored) : null;
+      const selected = known ? known.id : (stored ? 'other' : '');
+      const groups = [];
+      teams.forEach(team => {
+        let group = null;
+        for (let i = 0; i < groups.length; i++) if (groups[i].name === team.group) group = groups[i];
+        if (!group) { group = { name: team.group, teams: [] }; groups.push(group); }
+        group.teams.push(team);
+      });
+      let options = '<option value="">No team given</option>';
+      groups.forEach(group => {
+        options += '<optgroup label="' + escHtml(group.name) + '">';
+        group.teams.forEach(team => {
+          options += '<option value="' + escHtml(team.id) + '"' + (team.id === selected ? ' selected' : '') + '>' + escHtml(team.name) + '</option>';
+        });
+        options += '</optgroup>';
+      });
+      options += '<option value="other"' + (selected === 'other' ? ' selected' : '') + '>Other</option>';
+      const otherValue = selected === 'other' ? escHtml(stored || '') : '';
+      return '<label class="fl" for="mockupTeamSelect" style="margin-top:8px">Favorite sports team</label>'
+        + '<select id="mockupTeamSelect" class="fi" data-mockup-team="select" onchange="mockupTeamFieldChanged()" style="margin-bottom:8px">' + options + '</select>'
+        + '<input id="mockupTeamOther" class="fi" data-mockup-team="other" type="text" maxlength="80" placeholder="Type the team" value="' + otherValue + '" onchange="mockupTeamFieldChanged()" style="margin-bottom:8px;' + (selected === 'other' ? '' : 'display:none') + '">';
+    }
+
+    function mockupReadyButtons(lead) {
+      if (!lead || lead.mockup_status !== 'ready' || !mockupFeature().visible) return '';
+      let html = '<button type="button" class="appt-action" style="width:100%;margin-top:6px;background:#111827;color:#fff;border:none" onclick="openMockupFromLead(\'' + lead.id + '\',\'warm\')">View warm white</button>';
+      if (lead.mockup_team_after_path) {
+        const known = window.V2 && lead.favorite_team ? window.V2.findMockupTeam(lead.favorite_team) : null;
+        const label = (known && known.name) || lead.favorite_team || 'Team colors';
+        html += '<button type="button" class="appt-action" style="width:100%;margin-top:6px;background:#111827;color:#fff;border:none" onclick="openMockupFromLead(\'' + lead.id + '\',\'team\')">View ' + escHtml(label) + '</button>';
+      } else if (lead.favorite_team && window.V2 && !window.V2.mockupNoTeam(lead.favorite_team)) {
+        html += '<div class="v2-line">Team colors are still working.</div>';
+      }
+      return html;
     }
 
     function renderLeadMockup(lead) {
       const el = document.getElementById('esMockup');
       if (!el) return;
+      if (!mockupFeature().visible) { el.innerHTML = ''; return; }
+      const summary = (window.V2 && window.V2.mockupLookSummary && window.V2.mockupLookSummary()) || 'Dusk sky with warm white pinpoint lights.';
       el.innerHTML = '<div class="v2-card" style="margin:0">'
         + '<div class="v2-kicker">NIGHT MOCKUP</div>'
-        + '<div class="v2-line">A straight-on front photo works best. Lights: ' + escHtml((window.V2 && window.V2.MOCKUP_STYLE) || 'warm-white individual pinpoint lights, evenly spaced about every 12 inches along the eaves and roofline, never a continuous strip') + '.</div>'
+        + '<div class="v2-line">A straight-on front photo works best. ' + escHtml(summary) + ' If they name a team, a second picture uses that team\'s colors.</div>'
+        + mockupTeamSelectHtml(lead)
         + mockupPanelHtml(lead)
-        + (lead && lead.mockup_status === 'ready' ? '<button type="button" class="appt-action" style="width:100%;margin-top:6px;background:#111827;color:#fff;border:none" onclick="openMockupFromLead(\'' + lead.id + '\')">View mockup</button>' : '')
+        + mockupReadyButtons(lead)
         + '</div>';
+    }
+
+    function mockupTeamFieldChanged() {
+      const select = document.getElementById('mockupTeamSelect');
+      const other = document.getElementById('mockupTeamOther');
+      if (other) other.style.display = select && select.value === 'other' ? '' : 'none';
+      const lead = window._editLead;
+      if (!lead || !window.V2) return;
+      const choice = window.V2.resolveMockupTeam({ teamId: select ? select.value : '', other: other ? other.value : '' });
+      lead.favorite_team = choice.skip ? null : choice.name;
+      persistFavoriteTeam(lead, choice);
     }
 
     function pickMockupPhoto(leadId) {
@@ -12894,17 +13003,119 @@
       if (lead) renderLeadMockup(lead);
     }
 
+    function closeMockupTeamSheet() {
+      const el = document.getElementById('mockupTeamSheet');
+      if (el) el.remove();
+    }
+
+    function mockupTeamChoicesHtml(selectedId, otherText) {
+      const teams = (window.V2 && window.V2.MOCKUP_TEAMS) || [];
+      const groups = [];
+      teams.forEach(team => {
+        let group = null;
+        for (let i = 0; i < groups.length; i++) if (groups[i].name === team.group) group = groups[i];
+        if (!group) { group = { name: team.group, teams: [] }; groups.push(group); }
+        group.teams.push(team);
+      });
+      let options = '<option value="">No team given</option>';
+      groups.forEach(group => {
+        options += '<optgroup label="' + escHtml(group.name) + '">';
+        group.teams.forEach(team => {
+          options += '<option value="' + escHtml(team.id) + '"' + (team.id === selectedId ? ' selected' : '') + '>' + escHtml(team.name) + '</option>';
+        });
+        options += '</optgroup>';
+      });
+      options += '<option value="other"' + (selectedId === 'other' ? ' selected' : '') + '>Other</option>';
+      return options;
+    }
+
+    function openMockupTeamSheet(leadId) {
+      closeMockupTeamSheet();
+      const lead = (pendingAppointments || []).find(a => a.id === leadId) || (window._editLead && window._editLead.id === leadId ? window._editLead : null);
+      const stored = lead && lead.favorite_team;
+      const known = window.V2 && stored ? window.V2.findMockupTeam(stored) : null;
+      const selected = known ? known.id : (stored ? 'other' : '');
+      const otherText = selected === 'other' ? String(stored || '') : '';
+      const el = document.createElement('div');
+      el.id = 'mockupTeamSheet';
+      el.setAttribute('role', 'dialog');
+      el.setAttribute('aria-modal', 'true');
+      el.style.cssText = 'position:fixed;inset:0;z-index:10050;background:rgba(15,23,42,.45);display:flex;align-items:flex-end;justify-content:center';
+      el.addEventListener('click', (event) => { if (event.target === el) closeMockupTeamSheet(); });
+      el.innerHTML = '<div style="width:100%;max-width:480px;background:#fff;border-radius:18px 18px 0 0;padding:16px 16px calc(20px + env(safe-area-inset-bottom));box-shadow:0 -8px 30px rgba(0,0,0,.18)">'
+        + '<div style="font-size:17px;font-weight:900;margin-bottom:4px">Favorite sports team?</div>'
+        + '<div style="font-size:13px;color:var(--muted);margin-bottom:12px">No team given makes the warm white picture only. A team adds a second picture in those colors.</div>'
+        + '<label class="fl" for="mockupTeamSheetSelect">Team</label>'
+        + '<select id="mockupTeamSheetSelect" class="fi" data-mockup-team="sheet" onchange="mockupTeamSheetChanged()" style="margin-bottom:8px">' + mockupTeamChoicesHtml(selected, otherText) + '</select>'
+        + '<input id="mockupTeamSheetOther" class="fi" data-mockup-team="sheet-other" type="text" maxlength="80" placeholder="Type the team" value="' + escHtml(otherText) + '" style="margin-bottom:12px;' + (selected === 'other' ? '' : 'display:none') + '">'
+        + '<button type="button" class="appt-action" data-mockup-go="1" onclick="confirmMockupTeam(\'' + leadId + '\')" style="width:100%;background:var(--green);color:#fff;border:none">Make the mockup</button>'
+        + '<button type="button" class="appt-action" onclick="closeMockupTeamSheet()" style="width:100%;margin-top:8px;background:#fff;color:#374151;border:1.5px solid var(--border)">Cancel</button>'
+        + '</div>';
+      document.body.appendChild(el);
+    }
+
+    function mockupTeamSheetChanged() {
+      const select = document.getElementById('mockupTeamSheetSelect');
+      const other = document.getElementById('mockupTeamSheetOther');
+      if (other) other.style.display = select && select.value === 'other' ? '' : 'none';
+    }
+
+    function currentMockupTeamChoice() {
+      const sheet = document.getElementById('mockupTeamSheetSelect');
+      const field = document.getElementById('mockupTeamSelect');
+      const select = sheet || field;
+      const other = document.getElementById(sheet ? 'mockupTeamSheetOther' : 'mockupTeamOther');
+      if (!window.V2) return { skip: true, name: '' };
+      return window.V2.resolveMockupTeam({ teamId: select ? select.value : '', other: other ? other.value : '' });
+    }
+
+    async function persistFavoriteTeam(lead, choice) {
+      if (!lead) return { missing: false };
+      const value = choice && !choice.skip ? choice.name : null;
+      lead.favorite_team = value;
+      if (window._editLead && window._editLead.id === lead.id) window._editLead.favorite_team = value;
+      const pending = (pendingAppointments || []).find(a => a.id === lead.id);
+      if (pending) pending.favorite_team = value;
+      if (!sb) return { missing: false };
+      const saved = await sb.from('leads').update({ favorite_team: value }).eq('id', lead.id);
+      if (saved.error && /favorite_team/i.test(saved.error.message || '')) return { missing: true };
+      return { missing: false, error: saved.error };
+    }
+
+    async function confirmMockupTeam(leadId) {
+      const choice = currentMockupTeamChoice();
+      closeMockupTeamSheet();
+      const lead = (pendingAppointments || []).find(a => a.id === leadId) || (window._editLead && window._editLead.id === leadId ? window._editLead : { id: leadId });
+      await persistFavoriteTeam(lead, choice);
+      await sendNightMockup(leadId, choice);
+    }
+
     async function requestNightMockup(leadId) {
-      if (!mockupConfigured()) return;
+      const feature = mockupFeature();
+      if (!feature.visible || !feature.canGenerate) return;
+      openMockupTeamSheet(leadId);
+    }
+
+    async function sendNightMockup(leadId, choice) {
+      const feature = mockupFeature();
+      if (!feature.visible || !feature.canGenerate) return;
       const session = await mileageSession();
       if (!session) { toast('Sign in first', 'err'); return; }
+      const teamName = choice && !choice.skip ? choice.name : null;
       try {
         const res = await fetch('/api/mockup-notify', {
           method: 'POST',
           headers: { Authorization: 'Bearer ' + session.access_token, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ lead_id: leadId })
+          body: JSON.stringify({ lead_id: leadId, favorite_team: teamName })
         });
         const body = await res.json().catch(() => ({}));
+        if (body.disabled) {
+          try { localStorage.setItem('cc_mockup_enabled', 'false'); } catch (e) {}
+          paintMockupEnabledToggle();
+          toast('Night mockups are off', 'err');
+          renderScheduleV2();
+          return;
+        }
         if (body.notConfigured) {
           window._mockupConfigured = false;
           toast('Not set up yet', 'err');
@@ -12912,17 +13123,21 @@
           return;
         }
         if (body.status === 'failed') toast(body.error || "Couldn't make the mockup", 'err');
-        else if (body.status === 'requested') { toast('Mockup requested', 'ok'); watchMockup(leadId); }
+        else if (body.status === 'requested') { toast(teamName ? 'Warm white and team mockups requested' : 'Mockup requested', 'ok'); watchMockup(leadId); }
         else toast(body.error || 'Could not request the mockup', 'err');
         const lead = (pendingAppointments || []).find(a => a.id === leadId);
         if (lead && body.status) {
           lead.mockup_status = body.status;
           lead.mockup_error = body.error || null;
+          if (teamName) lead.favorite_team = teamName;
+          else if (choice && choice.skip) lead.favorite_team = null;
         }
         renderScheduleV2();
         if (window._editLead && window._editLead.id === leadId && body.status) {
           window._editLead.mockup_status = body.status;
           window._editLead.mockup_error = body.error || null;
+          if (teamName) window._editLead.favorite_team = teamName;
+          else if (choice && choice.skip) window._editLead.favorite_team = null;
           renderLeadMockup(window._editLead);
         }
       } catch (e) {
@@ -12937,20 +13152,31 @@
       const started = Date.now();
       _mockupWatch[leadId] = setInterval(async () => {
         try {
-          const res = await sb.from('leads').select('id,mockup_status,mockup_after_path,mockup_error').eq('id', leadId).maybeSingle();
+          let res = await sb.from('leads').select('id,mockup_status,mockup_after_path,mockup_team_after_path,mockup_error,favorite_team').eq('id', leadId).maybeSingle();
+          if (res && res.error && /favorite_team|mockup_team_after_path/i.test(res.error.message || '')) {
+            res = await sb.from('leads').select('id,mockup_status,mockup_after_path,mockup_error').eq('id', leadId).maybeSingle();
+          }
           const row = res && res.data;
-          const done = row && (row.mockup_status === 'ready' || row.mockup_status === 'failed');
+          const teamWaiting = row && row.favorite_team && window.V2 && !window.V2.mockupNoTeam(row.favorite_team) && !row.mockup_team_after_path && row.mockup_status !== 'failed';
+          const done = row && (row.mockup_status === 'failed' || (row.mockup_status === 'ready' && !teamWaiting));
           if (row) {
             [ (pendingAppointments || []).find(a => a.id === leadId), window._editLead && window._editLead.id === leadId ? window._editLead : null ]
-              .forEach(l => { if (l) { l.mockup_status = row.mockup_status; l.mockup_after_path = row.mockup_after_path; l.mockup_error = row.mockup_error; } });
+              .forEach(l => {
+                if (!l) return;
+                l.mockup_status = row.mockup_status;
+                l.mockup_after_path = row.mockup_after_path;
+                l.mockup_error = row.mockup_error;
+                if (Object.prototype.hasOwnProperty.call(row, 'mockup_team_after_path')) l.mockup_team_after_path = row.mockup_team_after_path;
+                if (Object.prototype.hasOwnProperty.call(row, 'favorite_team')) l.favorite_team = row.favorite_team;
+              });
             renderScheduleV2();
             if (window._editLead && window._editLead.id === leadId) renderLeadMockup(window._editLead);
           }
-          if (done || Date.now() - started > 4 * 60000) {
+          if (!mockupsEnabled() || done || Date.now() - started > 4 * 60000) {
             clearInterval(_mockupWatch[leadId]);
             delete _mockupWatch[leadId];
-            if (row && row.mockup_status === 'ready') toast('Night mockup ready. Tap Mockup ready to view.', 'ok');
-            else if (row && row.mockup_status === 'failed') toast(row.mockup_error || "Couldn't make the mockup", 'err');
+            if (mockupsEnabled() && row && row.mockup_status === 'ready') toast(row.mockup_team_after_path ? 'Warm white and team mockups are ready.' : 'Night mockup ready. Tap Mockup ready to view.', 'ok');
+            else if (mockupsEnabled() && row && row.mockup_status === 'failed') toast(row.mockup_error || "Couldn't make the mockup", 'err');
           }
         } catch (e) {}
       }, 8000);
@@ -12965,9 +13191,12 @@
 
     async function mockupLeadById(id) {
       const local = (pendingAppointments || []).find(a => a.id === id) || (window._editLead && window._editLead.id === id ? window._editLead : null);
-      if (local && local.mockup_after_path) return local;
+      if (local && local.mockup_after_path && (!local.favorite_team || local.mockup_team_after_path || !window.V2 || window.V2.mockupNoTeam(local.favorite_team))) return local;
       if (!sb) return local;
-      const res = await sb.from('leads').select('id,customer_name,customer_phone,followup_stopped_reason,product,mockup_status,mockup_before_path,mockup_after_path,mockup_error,mockup_texted_at').eq('id', id).maybeSingle();
+      let res = await sb.from('leads').select('id,customer_name,customer_phone,followup_stopped_reason,product,mockup_status,mockup_before_path,mockup_after_path,mockup_team_after_path,favorite_team,mockup_error,mockup_texted_at').eq('id', id).maybeSingle();
+      if (res && res.error && /favorite_team|mockup_team_after_path/i.test(res.error.message || '')) {
+        res = await sb.from('leads').select('id,customer_name,customer_phone,followup_stopped_reason,product,mockup_status,mockup_before_path,mockup_after_path,mockup_error,mockup_texted_at').eq('id', id).maybeSingle();
+      }
       return (res && res.data) || local;
     }
 
@@ -13005,6 +13234,7 @@
     function loadMockupSmsUI() {
       const el = document.getElementById('mockupSmsTemplate');
       if (el && document.activeElement !== el) el.value = mockupSmsTemplate();
+      paintMockupEnabledToggle();
     }
 
     function saveMockupSmsTemplate() {
@@ -13015,20 +13245,56 @@
       toast('Night mockup text saved', 'ok');
     }
 
+    let _mockupUrls = null;
+    let _mockupShown = 'warm';
+
+    function paintMockupVariant(which) {
+      _mockupShown = which === 'team' && _mockupUrls && _mockupUrls.team ? 'team' : 'warm';
+      const after = document.getElementById('mockupAfter');
+      const src = _mockupShown === 'team' ? _mockupUrls.team : (_mockupUrls && (_mockupUrls.after || _mockupUrls.warm));
+      if (after) after.src = src || '';
+      mockupSlide(50);
+      const slider = document.getElementById('mockupSlider');
+      if (slider) slider.value = '50';
+      const meta = document.getElementById('mockupViewerMeta');
+      if (meta) {
+        meta.textContent = _mockupShown === 'team'
+          ? ('Team colors' + (_mockupLead && _mockupLead.favorite_team ? ' · ' + _mockupLead.favorite_team : '') + ' · drag to compare with the daytime photo')
+          : 'Warm white · drag to compare with the daytime photo';
+      }
+      const bar = document.getElementById('mockupVariantBar');
+      if (bar) {
+        if (!_mockupUrls || !_mockupUrls.team) bar.innerHTML = '';
+        else {
+          const warmOn = _mockupShown !== 'team';
+          const teamLabel = (_mockupLead && _mockupLead.favorite_team) || 'Team colors';
+          bar.innerHTML = '<button type="button" class="appt-action" data-mockup-view="warm" onclick="showMockupVariant(\'warm\')" style="background:' + (warmOn ? '#FACC15' : 'transparent') + ';color:' + (warmOn ? '#713F12' : '#fff') + ';border:1.5px solid #FACC15">Warm white</button>'
+            + '<button type="button" class="appt-action" data-mockup-view="team" onclick="showMockupVariant(\'team\')" style="background:' + (warmOn ? 'transparent' : '#FACC15') + ';color:' + (warmOn ? '#fff' : '#713F12') + ';border:1.5px solid #FACC15">' + escHtml(teamLabel) + '</button>';
+        }
+      }
+      preloadMockupFile(src);
+    }
+
+    function showMockupVariant(which) {
+      paintMockupVariant(which);
+    }
+
     async function openMockupViewer(lead, urls) {
+      if (!mockupFeature().visible) return;
       _mockupLead = lead;
+      _mockupUrls = {
+        before: (urls && urls.before) || '',
+        after: (urls && urls.after) || '',
+        warm: (urls && (urls.warm || urls.after)) || '',
+        team: (urls && urls.team) || ''
+      };
       const view = document.getElementById('mockupViewer');
       if (!view) return;
       document.getElementById('mockupViewerName').textContent = (lead && lead.customer_name) || 'Mockup';
       document.getElementById('mockupViewerStatus').textContent = (window.V2 && window.V2.mockupStatusLabel(lead && lead.mockup_status)) || 'Ready';
       const before = document.getElementById('mockupBefore');
-      const after = document.getElementById('mockupAfter');
-      before.src = (urls && urls.before) || '';
-      after.src = (urls && urls.after) || '';
-      mockupSlide(50);
-      const slider = document.getElementById('mockupSlider');
-      if (slider) slider.value = '50';
-      document.getElementById('mockupViewerMeta').textContent = 'Before photo · after made for the night view';
+      before.src = _mockupUrls.before || '';
+      paintMockupVariant(urls && urls.show === 'team' && _mockupUrls.team ? 'team' : 'warm');
       const ask = document.getElementById('mockupAsk');
       if (ask) ask.style.display = 'none';
       const actions = document.getElementById('mockupViewerActions');
@@ -13041,19 +13307,20 @@
         buttons += '<button type="button" class="appt-action" onclick="shareMockup()" style="background:transparent;color:#fff;border:1.5px solid #5B6B8C">Share…</button>';
       }
       buttons += '<button type="button" class="appt-action" onclick="saveMockupImage()" style="background:#fff;color:#111;border:none">Save image</button>';
-      buttons += '<button type="button" class="appt-action" onclick="requestNightMockup(\'' + (lead && lead.id) + '\')" style="background:transparent;color:#fff;border:1.5px solid #5B6B8C">Redo</button>';
+      if (mockupFeature().canGenerate) buttons += '<button type="button" class="appt-action" onclick="requestNightMockup(\'' + (lead && lead.id) + '\')" style="background:transparent;color:#fff;border:1.5px solid #5B6B8C">Redo</button>';
       actions.innerHTML = buttons;
       view.classList.add('open');
-      preloadMockupFile(urls && urls.after);
     }
 
-    async function openMockupFromLead(id) {
+    async function openMockupFromLead(id, which) {
+      if (!mockupFeature().visible) return;
       const lead = await mockupLeadById(id);
       if (!lead) { toast('Could not open the mockup', 'err'); return; }
       const before = lead.mockup_before_path ? await signedMockup(lead.mockup_before_path) : '';
       const after = lead.mockup_after_path ? await signedMockup(lead.mockup_after_path) : '';
-      if (!after && !before) { toast('No mockup image yet', 'err'); return; }
-      openMockupViewer(lead, { before: before, after: after || before });
+      const team = lead.mockup_team_after_path ? await signedMockup(lead.mockup_team_after_path) : '';
+      if (!after && !before && !team) { toast('No mockup image yet', 'err'); return; }
+      openMockupViewer(lead, { before: before, after: after || before, warm: after || before, team: team, show: which === 'team' && team ? 'team' : 'warm' });
     }
 
     let _mockupFile = null;
@@ -13123,7 +13390,7 @@
 
     async function textMockup() {
       const lead = _mockupLead;
-      if (!lead) return;
+      if (!lead || !mockupFeature().canText) return;
       const share = mockupShareState(lead);
       if (share.off || share.hold) return;
       const text = fillMockupSms(lead);
@@ -13146,7 +13413,7 @@
 
     async function shareMockup() {
       const lead = _mockupLead;
-      if (!lead) return;
+      if (!lead || !mockupFeature().canText) return;
       const share = mockupShareState(lead);
       if (share.off || share.hold) return;
       if (!_mockupFile) await preloadMockupFile(document.getElementById('mockupAfter') && document.getElementById('mockupAfter').src);
