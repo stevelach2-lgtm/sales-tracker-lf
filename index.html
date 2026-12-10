@@ -12683,6 +12683,37 @@
         + '</details>';
     }
 
+    function closeTodayMoreMenus(keep) {
+      document.querySelectorAll('details.today-more[open]').forEach(menu => {
+        if (keep && menu === keep) return;
+        menu.open = false;
+      });
+    }
+
+    // The More list is the only popup menu. Close it before the option's own
+    // click runs, so a redraw cannot save it as still open.
+    if (!window._todayMoreMenusBound) {
+      window._todayMoreMenusBound = true;
+      document.addEventListener('click', (event) => {
+        const target = event.target;
+        if (!target || !target.closest) return;
+        const option = target.closest('.today-more-panel button, .today-more-panel a');
+        if (!option) return;
+        const menu = option.closest('details.today-more');
+        if (menu) menu.open = false;
+      }, true);
+      document.addEventListener('click', (event) => {
+        const target = event.target;
+        if (!target || !target.closest) return;
+        closeTodayMoreMenus(target.closest('details.today-more'));
+      });
+      document.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape') return;
+        if (!document.querySelector('details.today-more[open]')) return;
+        closeTodayMoreMenus(null);
+      });
+    }
+
     function todayActionsHtml(lead, open) {
       const call = apptPhoneHref(lead.customer_phone);
       const dir = apptDirectionsHref(lead.customer_address);
