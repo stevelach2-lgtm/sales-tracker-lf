@@ -48,7 +48,7 @@
 // A ready call without variant still stores the warm white after.jpg.
 
 import { createRequire } from 'module';
-import { createHmac, timingSafeEqual } from 'crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import { SUPABASE_URL, SUPABASE_ANON_KEY, json } from './_auth.mjs';
 
 const require = createRequire(import.meta.url);
@@ -63,15 +63,75 @@ function isUuid(value) {
   return UUID.test(String(value || ''));
 }
 
+function presentedMockupSecret(request) {
+  if (!request || !request.headers) return '';
+  return String(request.headers.get('x-mockup-secret')
+    || (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '')).trim();
+}
+
+function secretsEqual(left, right) {
+  const a = Buffer.from(String(left || ''));
+  const b = Buffer.from(String(right || ''));
+  if (a.length === 0 || a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
+
 function secretOk(request) {
   const expected = process.env.MOCKUP_UPLOAD_SECRET || '';
   if (!expected) return false;
-  const header = request.headers.get('x-mockup-secret')
-    || (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
-  const a = Buffer.from(String(header));
-  const b = Buffer.from(expected);
-  if (a.length === 0 || a.length !== b.length) return false;
-  return timingSafeEqual(a, b);
+  return secretsEqual(presentedMockupSecret(request), expected);
+}
+
+function hashMockupKey(value) {
+  const text = String(value || '');
+  if (!text) return '';
+  return createHash('sha256').update(text).digest('hex');
+}
+
+function newMockupKey() {
+  return randomBytes(32).toString('base64url');
+}
+
+function clientIp(request) {
+  const forwarded = request && request.headers && request.headers.get('x-forwarded-for');
+  if (forwarded) return String(forwarded).split(',')[0].trim() || 'unknown';
+  return 'unknown';
+}
+
+const mockupAuthFailures = new Map();
+const MOCKUP_AUTH_WINDOW_MS = 5 * 60 * 1000;
+const MOCKUP_AUTH_LIMIT = 30;
+
+function mockupAuthLimited(ip, now) {
+  const clock = now || Date.now();
+  const list = (mockupAuthFailures.get(ip) || []).filter(function (stamp) { return clock - stamp < MOCKUP_AUTH_WINDOW_MS; });
+  mockupAuthFailures.set(ip, list);
+  return list.length >= MOCKUP_AUTH_LIMIT;
+}
+
+function noteMockupAuthFailure(ip, now) {
+  const clock = now || Date.now();
+  const list = (mockupAuthFailures.get(ip) || []).filter(function (stamp) { return clock - stamp < MOCKUP_AUTH_WINDOW_MS; });
+  list.push(clock);
+  mockupAuthFailures.set(ip, list);
+  return list.length >= MOCKUP_AUTH_LIMIT;
+}
+
+function resetMockupAuthFailures() {
+  mockupAuthFailures.clear();
+}
+
+async function resolveMockupCaller(request, restFn) {
+  if (secretOk(request)) return { kind: 'owner', userId: v2.MOCKUP_OWNER_USER_ID };
+  const hash = hashMockupKey(presentedMockupSecret(request));
+  if (!hash || !restFn || !serviceKey()) return null;
+  const found = await restFn('/rest/v1/app_settings?mockup_key_hash=eq.' + encodeURIComponent(hash) + '&select=user_id,mockup_key_hash', {
+    token: serviceKey(),
+    apikey: serviceKey()
+  });
+  const row = found && found.ok && Array.isArray(found.data) ? found.data[0] : null;
+  if (!row || !row.user_id || !secretsEqual(row.mockup_key_hash, hash)) return null;
+  return { kind: 'user', userId: row.user_id };
 }
 
 function warmStylePayload() {
@@ -167,6 +227,8 @@ async function rest(path, options) {
 }
 
 export {
-  v2, json, isUuid, secretOk, stylePayload, mockupJobVariants, signMockupBody, webhookSenderHeaders,
+  v2, json, isUuid, secretOk, presentedMockupSecret, secretsEqual, hashMockupKey, newMockupKey,
+  clientIp, mockupAuthLimited, noteMockupAuthFailure, resetMockupAuthFailures, resolveMockupCaller,
+  stylePayload, mockupJobVariants, signMockupBody, webhookSenderHeaders,
   WEBHOOK_SENDER_HEADER, serviceKey, rest, SUPABASE_URL, SUPABASE_ANON_KEY
 };

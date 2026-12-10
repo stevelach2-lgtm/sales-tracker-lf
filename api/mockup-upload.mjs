@@ -5,18 +5,23 @@
 // Needs SUPABASE_SERVICE_ROLE_KEY. If that or the secret is missing, responds
 // 503 with a plain message instead of writing anything.
 
-import { json, isUuid, secretOk, serviceKey, rest, v2 } from './mockup-shared.mjs';
+import { json, isUuid, serviceKey, rest, v2, clientIp, mockupAuthLimited, noteMockupAuthFailure, resolveMockupCaller } from './mockup-shared.mjs';
 
 function cleanStatus(value) {
   if (value == null || String(value).trim() === '') return '';
   return String(value).trim();
 }
 
-async function handlePost(request) {
-  if (!(process.env.MOCKUP_UPLOAD_SECRET || '').trim() || !serviceKey()) {
-    return json(503, { error: 'Not set up yet' });
+async function handlePost(request, deps) {
+  const restFn = (deps && deps.rest) || rest;
+  if (!serviceKey()) return json(503, { error: 'Not set up yet' });
+  const ip = clientIp(request);
+  if (mockupAuthLimited(ip)) return json(429, { error: 'Too many tries' });
+  const caller = await resolveMockupCaller(request, restFn);
+  if (!caller) {
+    noteMockupAuthFailure(ip);
+    return json(401, { error: 'Unauthorized' });
   }
-  if (!secretOk(request)) return json(401, { error: 'Unauthorized' });
   let body = {};
   try { body = await request.json(); } catch (error) { return json(400, { error: 'JSON body required' }); }
   const leadId = body.lead_id || body.leadId;
@@ -36,12 +41,26 @@ async function handlePost(request) {
   }
 
   const key = serviceKey();
-  const leadRes = await rest('/rest/v1/leads?id=eq.' + leadId + '&select=id,user_id,mockup_status', {
+  const leadRes = await restFn('/rest/v1/leads?id=eq.' + leadId + '&select=id,user_id,mockup_status', {
     token: key,
     apikey: key
   });
   const lead = Array.isArray(leadRes.data) ? leadRes.data[0] : null;
   if (!leadRes.ok || !lead || !lead.user_id) return json(404, { error: 'Lead not found' });
+  if (caller.kind === 'owner' && !v2.isMockupOwner(lead.user_id)) return json(403, { error: 'Not allowed' });
+  if (caller.kind === 'user' && lead.user_id !== caller.userId) return json(403, { error: 'Not allowed' });
+  const requestIdEarly = body.request_id || body.requestId;
+  if (caller.kind === 'user') {
+    if (!isUuid(requestIdEarly)) return json(400, { error: 'request_id is required' });
+    const requestRes = await restFn('/rest/v1/mockup_requests?request_id=eq.' + requestIdEarly + '&select=request_id,lead_id,user_id,status', {
+      token: key,
+      apikey: key
+    });
+    const requestRow = requestRes.ok && Array.isArray(requestRes.data) ? requestRes.data[0] : null;
+    if (!requestRow || requestRow.user_id !== caller.userId || requestRow.lead_id !== leadId) {
+      return json(403, { error: 'Not allowed' });
+    }
+  }
 
   const variant = v2.mockupVariantKey(body.variant || body.image_variant);
   const primaryPng = body.content_type === 'image/png';
@@ -69,7 +88,7 @@ async function handlePost(request) {
     if (!bytes.length || bytes.length > v2.MOCKUP_IMAGE_MAX_BYTES) {
       return { ok: false, status: 413, error: 'Image must be under 3 MB' };
     }
-    const upload = await rest('/storage/v1/object/mockups/' + path.split('/').map(encodeURIComponent).join('/'), {
+    const upload = await restFn('/storage/v1/object/mockups/' + path.split('/').map(encodeURIComponent).join('/'), {
       method: 'POST',
       token: key,
       apikey: key,
@@ -94,7 +113,7 @@ async function handlePost(request) {
   let leadPatch = plan.leadPatch;
   let teamColumn = true;
   if (leadPatch && Object.keys(leadPatch).length) {
-    let saved = await rest('/rest/v1/leads?id=eq.' + leadId, {
+    let saved = await restFn('/rest/v1/leads?id=eq.' + leadId, {
       method: 'PATCH',
       token: key,
       apikey: key,
@@ -107,7 +126,7 @@ async function handlePost(request) {
       const retryPatch = Object.assign({}, leadPatch);
       delete retryPatch.mockup_team_after_path;
       if (Object.keys(retryPatch).length) {
-        saved = await rest('/rest/v1/leads?id=eq.' + leadId, {
+        saved = await restFn('/rest/v1/leads?id=eq.' + leadId, {
           method: 'PATCH',
           token: key,
           apikey: key,
@@ -126,7 +145,7 @@ async function handlePost(request) {
     const requestPatch = Object.assign({}, plan.requestPatch);
     if (requestPatch.status === 'in_progress') requestPatch.started_at = now;
     if (requestPatch.status === 'ready') requestPatch.ready_at = now;
-    await rest('/rest/v1/mockup_requests?id=eq.' + requestId, {
+    await restFn('/rest/v1/mockup_requests?id=eq.' + requestId, {
       method: 'PATCH',
       token: key,
       apikey: key,
@@ -147,6 +166,8 @@ async function handlePost(request) {
 export async function POST(request) {
   return handlePost(request);
 }
+
+export { handlePost };
 
 export default {
   async fetch(request) {
