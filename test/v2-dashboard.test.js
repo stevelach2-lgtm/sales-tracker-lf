@@ -143,7 +143,17 @@ test('mockup status flow requests, fails with a reason, and retries', () => {
   assert.match(v2.MOCKUP_STYLE, /warm white, about 2700-3000K/);
   assert.match(v2.MOCKUP_STYLE, /about every 12 inches/);
   assert.match(v2.MOCKUP_STYLE, /Brightness: medium/);
-  assert.match(v2.MOCKUP_STYLE, /1-2 feet down the siding/);
+  assert.match(v2.MOCKUP_STYLE, /No vertical lights/);
+  assert.match(v2.MOCKUP_STYLE, /Never straight up or down the house/);
+  assert.match(v2.MOCKUP_STYLE, /no corners, corner boards, wall edges, columns, or window or door trim/);
+  assert.match(v2.MOCKUP_STYLE, /The light floods the house/);
+  assert.match(v2.MOCKUP_STYLE, /each gable triangle under a lit rake is filled with glow/);
+  assert.match(v2.MOCKUP_STYLE, /roughly a third to half of the story/);
+  assert.match(v2.MOCKUP_STYLE, /brightest right under the lights and fading smoothly downward/);
+  assert.match(v2.MOCKUP_STYLE, /whole front of the house is clearly lit up/);
+  assert.match(v2.MOCKUP_STYLE, /without huge starbursts/);
+  assert.equal(v2.MOCKUP_STYLE.includes('1-2 feet'), false);
+  assert.equal(v2.MOCKUP_STYLE.includes('2-3 feet'), false);
   assert.match(v2.MOCKUP_STYLE, /Remove any date stamp/);
   assert.equal(v2.MOCKUP_STYLE.toLowerCase().includes('teal'), false);
   const unknown = v2.applyMockupUpload({ secretOk: true, leadId: 'abc', status: 'done', hasImage: true });

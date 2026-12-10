@@ -1,6 +1,7 @@
 // Night mockup contract shared by the notify and upload functions.
 // The warm white image uses v2.MOCKUP_STYLE (dusk sky, pinpoint LEDs about
-// every 12 inches, medium brightness, soft wash on the siding).
+// every 12 inches along horizontal eaves and sloped rakes only, medium
+// brightness, and a flood of light that fills each gable and washes the walls).
 // A chosen team adds a second variant with the same look and that team's colors.
 // "No team given" sends only the warm white variant.
 //
@@ -80,12 +81,12 @@ function warmStylePayload() {
     color: 'warm-white',
     kelvin: '2700-3000K',
     lights: 'individual pinpoint LEDs',
-    spacing: 'about every 12 inches, tight along every eave, soffit, and gable rake edge',
+    spacing: 'about every 12 inches, only along horizontal eaves and soffits and sloped gable rakes',
     brightness: 'medium',
-    wash: 'a visible but soft wash about 1-2 feet down the siding below each eave',
-    bloom: 'modest bloom, no big glare or starbursts',
+    wash: 'The light floods the house: each gable triangle under a lit rake is filled with glow, and the walls under each lit eave are washed brightly several feet down (roughly a third to half of the story), brightest right under the lights and fading smoothly downward, so the whole front of the house is clearly lit up',
+    bloom: 'LED dots stay crisp and visible along the edges, without huge starbursts',
     keep: 'the exact same house, angle, framing, materials, and landscaping',
-    never: 'a continuous strip, people, text, logos, or a date stamp',
+    never: 'vertical lights, straight up or down the house, corners, corner boards, wall edges, columns, window or door trim, a continuous strip, people, text, logos, or a date stamp',
     notes: v2.MOCKUP_STYLE
   };
 }
@@ -102,7 +103,7 @@ function stylePayload(team) {
     lights: warm.lights,
     spacing: warm.spacing,
     brightness: warm.brightness,
-    wash: warm.wash,
+    wash: 'The light floods the house: each gable triangle under a lit rake is filled with glow, and the walls under each lit eave are washed brightly several feet down (roughly a third to half of the story), brightest right under the lights and fading smoothly downward. The flood wash takes a tint of the team colors',
     bloom: warm.bloom,
     keep: warm.keep,
     never: warm.never,
