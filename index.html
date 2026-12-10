@@ -2803,7 +2803,7 @@
             </div>
             <label class="fl">Night mockup text</label>
             <textarea class="fi" id="mockupSmsTemplate" style="min-height:88px;margin-bottom:8px;font-size:13px"></textarea>
-            <div style="font-size:11px;color:var(--muted);line-height:1.4;margin-bottom:8px">Used when you text a night lighting mockup. You still tap Send yourself. [First name] is the customer. [RepName] is the first name in My Profile.</div>
+            <div style="font-size:11px;color:var(--muted);line-height:1.4;margin-bottom:8px">Used by Text mockup, next to the other text templates. The app never sends it. You pick the contact and tap Send. [First name] is the customer's first name. [RepName] is the first name in My Profile.</div>
             <button type="button" onclick="saveMockupSmsTemplate()" style="width:100%;padding:12px;border:1.5px solid var(--border);border-radius:10px;background:#fff;color:#000;font-family:'Inter',sans-serif;font-size:13px;font-weight:700;cursor:pointer;margin-bottom:12px">Save night mockup text</button>
             <div style="margin-bottom:12px">
               <button onclick="openFuTemplateEditor()"
@@ -9389,7 +9389,8 @@
         + '</div>'
         + '<button type="button" onclick="clearActiveAppointment()" style="background:#fff;border:1.5px solid #C7D2FE;color:#3730A3;border-radius:8px;padding:6px 8px;font-family:\'Inter\',sans-serif;font-size:11px;font-weight:800;cursor:pointer;flex-shrink:0">Clear</button>'
         + '</div>'
-        + (typeof mockupPanelHtml === 'function' ? mockupPanelHtml(appt) : '');
+        + (typeof mockupPanelHtml === 'function' ? mockupPanelHtml(appt) : '')
+        + (typeof textMockupButtonHtml === 'function' ? textMockupButtonHtml(appt) : '');
     }
 
     function apptRowHtml(a) {
@@ -12247,7 +12248,7 @@
     // ─────────────────────────────────────────
     // DASHBOARD V2 — display and workflow only
     // ─────────────────────────────────────────
-    const MOCKUP_SMS_DEFAULT = "Hi [First name], here's how your home could look at night with permanent lighting. [RepName], LeafFilter";
+    const MOCKUP_SMS_DEFAULT = (window.V2 && window.V2.MOCKUP_TEXT_DEFAULT) || "Hi [First name], here's a preview of what permanent lighting would look like on your home tonight. Let me know what you think! - Steve";
     let _condCache = {};
     let _homeLeg = null;
     let _condTimer = null;
@@ -12771,6 +12772,7 @@
         + needs
         + focus
         + mockupBadgeHtml(lead)
+        + textMockupButtonHtml(lead, false)
         + '</div>'
         + '<div class="today-who"><span class="today-name">' + escHtml(name) + '</span>' + productHtml + '</div>'
         + (lead.customer_address ? '<div class="today-addr">' + mapsDirLink(lead.customer_address) + '</div>' : '')
@@ -13009,7 +13011,128 @@
       } else if (lead.favorite_team && window.V2 && !window.V2.mockupNoTeam(lead.favorite_team)) {
         html += '<div class="v2-line">Team colors are still working.</div>';
       }
+      html += textMockupButtonHtml(lead);
       return html;
+    }
+
+    function textMockupOfferFor(lead) {
+      if (!lead || !window.V2 || !window.V2.mockupTextOffer) return { show: false, choices: [], needsPick: false };
+      const feature = mockupFeature();
+      return window.V2.mockupTextOffer({
+        lead: lead,
+        userId: _userId,
+        enabled: !!(feature.visible && feature.canText),
+        textsOff: leadTextsOff(lead)
+      });
+    }
+
+    function textMockupButtonHtml(lead, wide) {
+      const offer = textMockupOfferFor(lead);
+      if (!offer.show) return '';
+      const width = wide === false ? 'margin-left:6px;' : 'width:100%;margin-top:6px;';
+      return '<button type="button" class="appt-action" data-text-mockup="1" onclick="startTextMockup(\'' + lead.id + '\')" style="' + width + 'background:#FACC15;color:#713F12;border:none">Text mockup</button>';
+    }
+
+    function closeTextMockupSheet() {
+      const el = document.getElementById('textMockupSheet');
+      if (el) el.remove();
+    }
+
+    function openTextMockupSheet(lead, offer) {
+      closeTextMockupSheet();
+      window._textMockupLead = lead;
+      const el = document.createElement('div');
+      el.id = 'textMockupSheet';
+      el.setAttribute('role', 'dialog');
+      el.setAttribute('aria-modal', 'true');
+      el.style.cssText = 'position:fixed;inset:0;z-index:10070;background:rgba(15,23,42,.45);display:flex;align-items:flex-end;justify-content:center';
+      el.addEventListener('click', (event) => { if (event.target === el) closeTextMockupSheet(); });
+      let buttons = '';
+      (offer.choices || []).forEach(choice => {
+        buttons += '<button type="button" class="appt-action" data-text-mockup-choice="' + escHtml(choice.key) + '" onclick="chooseTextMockup(\'' + choice.key + '\')" style="width:100%;margin-top:8px;background:#111827;color:#fff;border:none">' + escHtml(choice.label) + '</button>';
+      });
+      buttons += '<button type="button" class="appt-action" data-text-mockup-choice="both" onclick="chooseTextMockup(\'both\')" style="width:100%;margin-top:8px;background:#FACC15;color:#713F12;border:none">Both</button>';
+      el.innerHTML = '<div style="width:100%;max-width:480px;background:#fff;border-radius:18px 18px 0 0;padding:16px 16px calc(20px + env(safe-area-inset-bottom));box-shadow:0 -8px 30px rgba(0,0,0,.18)">'
+        + '<div style="font-size:17px;font-weight:900;margin-bottom:4px">Text mockup</div>'
+        + '<div style="font-size:13px;color:var(--muted);margin-bottom:4px">Pick a picture. You choose who gets it and tap Send yourself.</div>'
+        + buttons
+        + '<button type="button" class="appt-action" onclick="closeTextMockupSheet()" style="width:100%;margin-top:8px;background:#fff;color:#374151;border:1.5px solid var(--border)">Cancel</button>'
+        + '</div>';
+      document.body.appendChild(el);
+    }
+
+    async function startTextMockup(leadId) {
+      const lead = await mockupLeadById(leadId);
+      if (!lead) return;
+      const offer = textMockupOfferFor(lead);
+      if (!offer.show) return;
+      window._textMockupLead = lead;
+      if (offer.needsPick) { openTextMockupSheet(lead, offer); return; }
+      await sendTextMockup(lead, offer.choices.map(choice => choice.key));
+    }
+
+    async function chooseTextMockup(which) {
+      const lead = window._textMockupLead;
+      closeTextMockupSheet();
+      if (!lead) return;
+      const offer = textMockupOfferFor(lead);
+      const keys = which === 'both' ? offer.choices.map(choice => choice.key) : [which];
+      await sendTextMockup(lead, keys);
+    }
+
+    function downloadNamedFile(file) {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(file);
+      a.download = file.name || 'night-mockup.jpg';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+    }
+
+    async function mockupShareFiles(choices) {
+      const files = [];
+      for (let i = 0; i < choices.length; i++) {
+        const choice = choices[i];
+        const url = await signedMockup(choice.path);
+        if (!url) return null;
+        const res = await fetch(url);
+        if (!res.ok) return null;
+        const blob = await res.blob();
+        files.push(new File([blob], choice.file || 'night-mockup.jpg', { type: 'image/jpeg' }));
+      }
+      return files;
+    }
+
+    async function sendTextMockup(lead, keys) {
+      const offer = textMockupOfferFor(lead);
+      const chosen = offer.choices.filter(choice => keys.indexOf(choice.key) >= 0);
+      if (!chosen.length) return;
+      const files = await mockupShareFiles(chosen);
+      if (!files || !files.length) { toast('Image is not ready', 'err'); return; }
+      const text = fillMockupSms(lead);
+      let canShareFiles = false;
+      try {
+        canShareFiles = !!(navigator.share && navigator.canShare && navigator.canShare({ files: files }));
+      } catch (e) {
+        canShareFiles = false;
+      }
+      const plan = window.V2 && window.V2.mockupSharePlan
+        ? window.V2.mockupSharePlan(canShareFiles)
+        : { mode: canShareFiles ? 'share' : 'fallback', sends: false, tip: 'Image saved. Attach it in Messages, then send it yourself.' };
+      if (plan.mode === 'share') {
+        try {
+          await navigator.share({ files: files, text: text });
+        } catch (e) {
+          const handled = window.V2 && window.V2.mockupShareError ? window.V2.mockupShareError(e) : { silent: e && e.name === 'AbortError', toast: 'Could not open the share sheet' };
+          if (handled.silent) return;
+          toast(handled.toast, 'err');
+        }
+        return;
+      }
+      files.forEach(downloadNamedFile);
+      toast(plan.tip, 'ok');
+      openSmsComposer(lead.customer_phone, String(text));
     }
 
     function renderLeadMockup(lead) {
@@ -13443,9 +13566,14 @@
     }
 
     function fillMockupSms(lead) {
-      const first = smsFirstName((lead && (lead.customer_name || lead.followup_name)) || '');
+      const full = (lead && (lead.customer_name || lead.followup_name)) || '';
+      const template = mockupSmsTemplate();
+      const first = smsFirstName(full);
+      let text = window.V2 && window.V2.mockupTextBody
+        ? window.V2.mockupTextBody(template, full)
+        : template.replace(/\[First name\]/g, first).replace(/\[Name\]/g, first);
       const rep = _repName && _repName !== 'Your Rep' ? _repName : 'your rep';
-      return mockupSmsTemplate().replace(/\[First name\]/g, first).replace(/\[Name\]/g, first).replace(/\[RepName\]/g, rep);
+      return text.replace(/\[RepName\]/g, rep);
     }
 
     function mockupSmsTemplate() {
@@ -13531,6 +13659,7 @@
       if (share.off) buttons += '<div class="appt-action" style="background:#fff;color:#991B1B">' + share.label + '</div>';
       else if (share.hold) buttons += '<button type="button" class="appt-action" disabled style="background:#fff;color:#92400E">' + share.label + '</button>';
       else {
+        buttons += textMockupButtonHtml(lead);
         buttons += '<button type="button" class="appt-action" onclick="textMockup()" style="background:#FACC15;color:#713F12;border:none">Text to customer</button>';
         buttons += '<button type="button" class="appt-action" onclick="shareMockup()" style="background:transparent;color:#fff;border:1.5px solid #5B6B8C">Share…</button>';
       }
