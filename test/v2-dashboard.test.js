@@ -139,7 +139,13 @@ test('mockup status flow requests, fails with a reason, and retries', () => {
   assert.equal(v2.retryMockup('in_progress').ok, false);
   assert.equal(v2.mockupStatusLabel('ready'), 'Mockup ready');
   assert.equal(v2.mockupStatusLabel('failed'), "Couldn't make");
-  assert.equal(v2.MOCKUP_STYLE, 'warm-white individual pinpoint lights, evenly spaced about every 12 inches along the eaves and roofline, never a continuous strip');
+  assert.match(v2.MOCKUP_STYLE, /rich deep-blue to purple twilight/);
+  assert.match(v2.MOCKUP_STYLE, /warm white, about 2700-3000K/);
+  assert.match(v2.MOCKUP_STYLE, /about every 12 inches/);
+  assert.match(v2.MOCKUP_STYLE, /Brightness: medium/);
+  assert.match(v2.MOCKUP_STYLE, /1-2 feet down the siding/);
+  assert.match(v2.MOCKUP_STYLE, /Remove any date stamp/);
+  assert.equal(v2.MOCKUP_STYLE.toLowerCase().includes('teal'), false);
   const unknown = v2.applyMockupUpload({ secretOk: true, leadId: 'abc', status: 'done', hasImage: true });
   assert.equal(unknown.http, 400);
   assert.notEqual(unknown.status, 'ready');

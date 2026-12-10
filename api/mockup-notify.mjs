@@ -5,7 +5,7 @@
 // If the env var is missing, returns { notConfigured: true } and does not fail the lead.
 
 import { requireUser } from './_auth.mjs';
-import { v2, json, isUuid, stylePayload, signMockupBody, webhookSenderHeaders, rest, SUPABASE_ANON_KEY } from './mockup-shared.mjs';
+import { v2, json, isUuid, stylePayload, mockupJobVariants, signMockupBody, webhookSenderHeaders, rest, SUPABASE_ANON_KEY } from './mockup-shared.mjs';
 
 async function signPhoto(token, path) {
   const res = await rest('/storage/v1/object/sign/mockups/' + path.split('/').map(encodeURIComponent).join('/'), {
@@ -38,15 +38,41 @@ async function handlePost(request, deps) {
   const leadId = body.lead_id || body.leadId;
   if (!isUuid(leadId)) return json(400, { error: 'lead_id is required' });
 
-  const webhook = (process.env.MOCKUP_WEBHOOK_URL || '').trim();
-  if (!webhook) return json(200, { notConfigured: true, buttonLabel: 'Not set up yet' });
-
-  const leadRes = await restFn('/rest/v1/leads?id=eq.' + leadId + '&select=id,user_id,mockup_before_path', {
+  const settingsRes = await restFn('/rest/v1/app_settings?user_id=eq.' + auth.user.id + '&select=mockups_enabled', {
     token: auth.token,
     apikey: SUPABASE_ANON_KEY
   });
+  const settingsMsg = settingsRes && settingsRes.data && settingsRes.data.message ? String(settingsRes.data.message) : '';
+  const settingsMissing = !settingsRes.ok && /mockups_enabled/i.test(settingsMsg);
+  const settingsRow = settingsRes.ok && Array.isArray(settingsRes.data) ? settingsRes.data[0] : null;
+  if (!settingsMissing && settingsRow && settingsRow.mockups_enabled === false) {
+    return json(200, { disabled: true, buttonLabel: '' });
+  }
+
+  const webhook = (process.env.MOCKUP_WEBHOOK_URL || '').trim();
+  if (!webhook) return json(200, { notConfigured: true, buttonLabel: 'Not set up yet' });
+
+  let leadRes = await restFn('/rest/v1/leads?id=eq.' + leadId + '&select=id,user_id,mockup_before_path,favorite_team', {
+    token: auth.token,
+    apikey: SUPABASE_ANON_KEY
+  });
+  const leadMsg = leadRes && leadRes.data && leadRes.data.message ? String(leadRes.data.message) : '';
+  if (!leadRes.ok && /favorite_team/i.test(leadMsg)) {
+    leadRes = await restFn('/rest/v1/leads?id=eq.' + leadId + '&select=id,user_id,mockup_before_path', {
+      token: auth.token,
+      apikey: SUPABASE_ANON_KEY
+    });
+  }
   const lead = Array.isArray(leadRes.data) ? leadRes.data[0] : null;
   if (!leadRes.ok || !lead) return json(404, { error: 'Lead not found' });
+
+  const teamChoice = v2.resolveMockupTeam({
+    useRequested: Object.prototype.hasOwnProperty.call(body, 'favorite_team') || Object.prototype.hasOwnProperty.call(body, 'favoriteTeam'),
+    requested: body.favorite_team != null ? body.favorite_team : body.favoriteTeam,
+    other: body.favorite_team_other || body.favoriteTeamOther || '',
+    stored: lead.favorite_team
+  });
+  const job = mockupJobVariants(teamChoice);
 
   const decision = v2.mockupRequestDecision({
     webhookConfigured: true,
@@ -115,7 +141,7 @@ async function handlePost(request, deps) {
       status: 'requested',
       created_at: createdAt,
       before_path: lead.mockup_before_path,
-      style_notes: v2.MOCKUP_STYLE
+      style_notes: teamChoice.skip ? v2.MOCKUP_STYLE : (v2.MOCKUP_STYLE + '\n\nSecond image, team colors: ' + teamChoice.notes)
     })
   });
   const requestRow = Array.isArray(inserted.data) ? inserted.data[0] : null;
@@ -131,7 +157,9 @@ async function handlePost(request, deps) {
     request_id: requestId,
     photo_url: photoUrl,
     timestamp: timestamp,
-    style: stylePayload()
+    style: stylePayload(null),
+    team: teamChoice.skip ? null : { name: teamChoice.name, colors: teamChoice.colors, pattern: teamChoice.pattern },
+    variants: job.variants
   });
   const signed = signMockupBody(rawBody, signingSecret, timestamp);
   let webhookOk = false;

@@ -234,7 +234,12 @@ test('the outgoing webhook sends the sender key and signs timestamp dot body', a
     assert.equal(payload.timestamp, captured.headers['X-Mockup-Timestamp']);
     const expected = createHmac('sha256', 'shared-secret').update(payload.timestamp + '.' + captured.body).digest('hex');
     assert.equal(captured.headers['X-Mockup-Signature'], expected);
-    assert.match(captured.body, /warm-white individual pinpoint lights, evenly spaced about every 12 inches/);
+    assert.match(captured.body, /warm white, about 2700-3000K/);
+    assert.match(captured.body, /about every 12 inches/);
+    assert.match(captured.body, /rich deep-blue to purple twilight/);
+    assert.equal(payload.team, null);
+    assert.equal(payload.variants.length, 1);
+    assert.equal(payload.variants[0].key, 'warm');
     assert.equal(captured.body.includes('grok-sender-key'), false);
   } finally {
     if (previousHook == null) delete process.env.MOCKUP_WEBHOOK_URL;

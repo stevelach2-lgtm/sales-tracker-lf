@@ -30,62 +30,102 @@ async function handlePost(request) {
   });
   if (decision.http !== 200) return json(decision.http, { error: decision.error });
   const imageB64 = body.image_base64 || body.imageBase64 || '';
-  if (decision.status === 'ready' && v2.mockupImageTooLarge(imageB64)) {
+  const teamB64 = body.team_image_base64 || body.teamImageBase64 || '';
+  if (decision.status === 'ready' && (v2.mockupImageTooLarge(imageB64) || v2.mockupImageTooLarge(teamB64))) {
     return json(413, { error: 'Image must be under 3 MB' });
   }
 
   const key = serviceKey();
-  const leadRes = await rest('/rest/v1/leads?id=eq.' + leadId + '&select=id,user_id', {
+  const leadRes = await rest('/rest/v1/leads?id=eq.' + leadId + '&select=id,user_id,mockup_status', {
     token: key,
     apikey: key
   });
   const lead = Array.isArray(leadRes.data) ? leadRes.data[0] : null;
   if (!leadRes.ok || !lead || !lead.user_id) return json(404, { error: 'Lead not found' });
 
-  let afterPath = null;
-  if (decision.status === 'ready') {
-    const contentType = body.content_type === 'image/png' ? 'image/png' : 'image/jpeg';
-    const ext = contentType === 'image/png' ? 'png' : 'jpg';
+  const variant = v2.mockupVariantKey(body.variant || body.image_variant);
+  const primaryPng = body.content_type === 'image/png';
+  const teamPng = (body.team_content_type || body.teamContentType) === 'image/png' || (variant === 'team' && !teamB64 && primaryPng);
+  const plan = v2.planMockupStore({
+    userId: lead.user_id,
+    leadId: leadId,
+    status: decision.status,
+    variant: variant,
+    error: decision.error,
+    hasWarmImage: decision.status === 'ready' && !!imageB64 && !(variant === 'team' && !teamB64),
+    hasTeamImage: decision.status === 'ready' && (!!teamB64 || (variant === 'team' && !!imageB64)),
+    warmExt: primaryPng ? 'png' : 'jpg',
+    teamExt: teamPng ? 'png' : 'jpg',
+    warmAlreadyReady: lead.mockup_status === 'ready'
+  });
+
+  async function storeOne(path, b64, contentType) {
     let bytes;
     try {
-      bytes = Buffer.from(String(imageB64), 'base64');
+      bytes = Buffer.from(String(b64), 'base64');
     } catch (error) {
-      return json(400, { error: 'image_base64 is not valid' });
+      return { ok: false, status: 400, error: 'image_base64 is not valid' };
     }
     if (!bytes.length || bytes.length > v2.MOCKUP_IMAGE_MAX_BYTES) {
-      return json(413, { error: 'Image must be under 3 MB' });
+      return { ok: false, status: 413, error: 'Image must be under 3 MB' };
     }
-    afterPath = lead.user_id + '/' + leadId + '/after.' + ext;
-    const upload = await rest('/storage/v1/object/mockups/' + afterPath.split('/').map(encodeURIComponent).join('/'), {
+    const upload = await rest('/storage/v1/object/mockups/' + path.split('/').map(encodeURIComponent).join('/'), {
       method: 'POST',
       token: key,
       apikey: key,
       headers: { 'Content-Type': contentType, 'x-upsert': 'true' },
       body: bytes
     });
-    if (!upload.ok) return json(502, { error: 'Could not store the image' });
+    if (!upload.ok) return { ok: false, status: 502, error: 'Could not store the image' };
+    return { ok: true };
+  }
+
+  if (plan.paths.warm) {
+    const stored = await storeOne(plan.paths.warm, imageB64, primaryPng ? 'image/png' : 'image/jpeg');
+    if (!stored.ok) return json(stored.status, { error: stored.error });
+  }
+  if (plan.paths.team) {
+    const teamBytes = teamB64 || (variant === 'team' ? imageB64 : '');
+    const stored = await storeOne(plan.paths.team, teamBytes, teamPng ? 'image/png' : 'image/jpeg');
+    if (!stored.ok) return json(stored.status, { error: stored.error });
   }
 
   const now = new Date().toISOString();
-  const leadPatch = { mockup_status: decision.status, mockup_error: decision.error };
-  if (afterPath) leadPatch.mockup_after_path = afterPath;
-  const saved = await rest('/rest/v1/leads?id=eq.' + leadId, {
-    method: 'PATCH',
-    token: key,
-    apikey: key,
-    headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
-    body: JSON.stringify(leadPatch)
-  });
-  if (!saved.ok) return json(502, { error: 'Could not update the lead' });
+  let leadPatch = plan.leadPatch;
+  let teamColumn = true;
+  if (leadPatch && Object.keys(leadPatch).length) {
+    let saved = await rest('/rest/v1/leads?id=eq.' + leadId, {
+      method: 'PATCH',
+      token: key,
+      apikey: key,
+      headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+      body: JSON.stringify(leadPatch)
+    });
+    const savedMsg = saved && saved.data && saved.data.message ? String(saved.data.message) : '';
+    if (!saved.ok && leadPatch.mockup_team_after_path && /mockup_team_after_path/i.test(savedMsg)) {
+      teamColumn = false;
+      const retryPatch = Object.assign({}, leadPatch);
+      delete retryPatch.mockup_team_after_path;
+      if (Object.keys(retryPatch).length) {
+        saved = await rest('/rest/v1/leads?id=eq.' + leadId, {
+          method: 'PATCH',
+          token: key,
+          apikey: key,
+          headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+          body: JSON.stringify(retryPatch)
+        });
+        if (!saved.ok) return json(502, { error: 'Could not update the lead' });
+      }
+    } else if (!saved.ok) {
+      return json(502, { error: 'Could not update the lead' });
+    }
+  }
 
   const requestId = body.request_id || body.requestId;
-  if (isUuid(requestId)) {
-    const requestPatch = { status: decision.status, error: decision.error };
-    if (decision.status === 'in_progress') requestPatch.started_at = now;
-    if (decision.status === 'ready') {
-      requestPatch.ready_at = now;
-      requestPatch.after_path = afterPath;
-    }
+  if (isUuid(requestId) && plan.requestPatch) {
+    const requestPatch = Object.assign({}, plan.requestPatch);
+    if (requestPatch.status === 'in_progress') requestPatch.started_at = now;
+    if (requestPatch.status === 'ready') requestPatch.ready_at = now;
     await rest('/rest/v1/mockup_requests?id=eq.' + requestId, {
       method: 'PATCH',
       token: key,
@@ -95,7 +135,13 @@ async function handlePost(request) {
     });
   }
 
-  return json(200, { status: decision.status, path: afterPath });
+  const statusOut = leadPatch.mockup_status || (lead.mockup_status === 'ready' ? 'ready' : decision.status);
+  return json(200, {
+    status: statusOut,
+    path: plan.paths.warm || null,
+    teamPath: teamColumn ? plan.paths.team : null,
+    teamColumn: teamColumn
+  });
 }
 
 export async function POST(request) {
