@@ -1,7 +1,7 @@
 // Night mockup contract shared by the notify and upload functions.
 // The warm white image uses v2.MOCKUP_STYLE (dusk sky, pinpoint LEDs about
-// every 12 inches along horizontal eaves and sloped rakes only, medium
-// brightness, and a flood of light that fills each gable and washes the walls).
+// every 12 inches underneath the soffit only, shingles stay dark, no vertical
+// runs, medium brightness, and a flood of light that fills each gable and washes the walls).
 // A chosen team adds a second variant with the same look and that team's colors.
 // "No team given" sends only the warm white variant.
 //

@@ -12,7 +12,10 @@ test('warm white prompt is the approved dusk look', () => {
   assert.match(style, /faint warm glow at the horizon/);
   assert.match(style, /not full dark night/);
   assert.match(style, /about every 12 inches/);
-  assert.match(style, /only along horizontal eaves and soffits and along sloped gable rakes/);
+  assert.match(style, /underneath the soffit/);
+  assert.match(style, /Shingles stay dark/);
+  assert.match(style, /Lights only under the soffit along the horizontal eaves around the house/);
+  assert.match(style, /No vertical runs/);
   assert.match(style, /No vertical lights/);
   assert.match(style, /Never straight up or down the house/);
   assert.match(style, /no corners, corner boards, wall edges, columns, or window or door trim/);
