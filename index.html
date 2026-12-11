@@ -2733,7 +2733,12 @@
             <label class="fl">Phone Number</label>
             <input type="tel" class="fi" id="profPhone" placeholder="(555) 555-5555" style="margin-bottom:10px">
             <label class="fl">Office Location</label>
-            <input type="text" class="fi" id="profOffice" placeholder="e.g. San Antonio, TX" style="margin-bottom:12px">
+            <input type="text" class="fi" id="profOffice" placeholder="e.g. San Antonio, TX" style="margin-bottom:10px">
+            <label class="fl">Home address</label>
+            <input type="text" class="fi" id="mileageHome" autocomplete="street-address"
+              value=""
+              placeholder="Street, city, state, ZIP" style="margin-bottom:6px">
+            <div id="mileageHomePrompt" style="display:block;font-size:12px;font-weight:700;color:#92400E;line-height:1.4;margin-bottom:12px">Add your home address. Mileage starts and ends there. It stays blank until you save one.</div>
             <button onclick="saveProfile()"
               style="width:100%;padding:12px;background:var(--green);color:#fff;border:none;border-radius:10px;font-family:'Inter',sans-serif;font-size:14px;font-weight:700;cursor:pointer">Save
               Profile</button>
@@ -2741,6 +2746,29 @@
               style="width:100%;padding:12px;background:#fff;color:var(--green);border:2px solid var(--green);border-radius:10px;font-family:'Inter',sans-serif;font-size:14px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:7px;margin-top:8px">
               💳 View Business Card
             </button>
+            <div id="ownMockupBot" style="margin-top:14px;padding:12px;border:1.5px solid var(--border);border-radius:12px;background:#F9FAFB">
+              <div style="font-size:14px;font-weight:800;margin-bottom:4px">Use my own mockup bot</div>
+              <div id="ownBotReferral" style="margin-bottom:8px"></div>
+              <div id="grokReferralEditor" style="display:none;margin-bottom:10px">
+                <label class="fl" for="grokReferralUrl">Grok referral link</label>
+                <input type="url" class="fi" id="grokReferralUrl" placeholder="https://" style="margin-bottom:8px;font-size:13px">
+                <button type="button" onclick="saveGrokReferral()" style="width:100%;min-height:44px;padding:12px;border:1.5px solid var(--border);border-radius:10px;background:#fff;color:#000;font-family:'Inter',sans-serif;font-size:13px;font-weight:700;cursor:pointer">Save Grok referral link</button>
+                <div style="font-size:11px;color:var(--muted);line-height:1.4;margin-top:6px">Only you can change this. Other reps see it as Set up Grok Bot.</div>
+              </div>
+              <label class="fl" for="mockupWebhookUrl">My bot's webhook URL</label>
+              <input type="url" class="fi" id="mockupWebhookUrl" placeholder="https://" inputmode="url" autocomplete="off" style="margin-bottom:8px;font-size:13px">
+              <button type="button" onclick="saveOwnMockupWebhook()" style="width:100%;min-height:44px;padding:12px;border:1.5px solid var(--border);border-radius:10px;background:#fff;color:#000;font-family:'Inter',sans-serif;font-size:13px;font-weight:700;cursor:pointer;margin-bottom:10px">Save webhook URL</button>
+              <label class="fl" for="mockupUploadKey">My upload key</label>
+              <input type="text" class="fi" id="mockupUploadKey" readonly autocomplete="off" spellcheck="false" style="margin-bottom:8px;font-size:12px">
+              <div style="display:flex;gap:8px;margin-bottom:8px">
+                <button type="button" onclick="copyOwnMockupKey()" style="flex:1;min-height:44px;padding:12px;border:1.5px solid var(--border);border-radius:10px;background:#fff;color:#000;font-family:'Inter',sans-serif;font-size:13px;font-weight:700;cursor:pointer">Copy key</button>
+                <button type="button" id="mockupKeyGenerate" onclick="generateOwnMockupKey()" style="flex:1;min-height:44px;padding:12px;border:none;border-radius:10px;background:var(--green);color:#fff;font-family:'Inter',sans-serif;font-size:13px;font-weight:700;cursor:pointer">Generate key</button>
+              </div>
+              <div style="font-size:12px;line-height:1.45;color:var(--text);margin-bottom:8px">1. Make a Grok Bot.<br>2. Create a routine triggered by a webhook, and paste the prompt below.<br>3. Paste that routine's webhook URL into the field above.<br>4. Save the upload key as a secret on the bot box at /home/box/secrets/mockup_upload_key.</div>
+              <label class="fl" for="mockupRoutinePrompt">Mockup prompt</label>
+              <textarea class="fi" id="mockupRoutinePrompt" readonly style="min-height:140px;margin-bottom:8px;font-size:12px"></textarea>
+              <button type="button" onclick="copyOwnMockupPrompt()" style="width:100%;min-height:44px;padding:12px;border:1.5px solid var(--border);border-radius:10px;background:#fff;color:#000;font-family:'Inter',sans-serif;font-size:13px;font-weight:700;cursor:pointer">Copy prompt</button>
+            </div>
           </div>
         </div>
         <div style="height:1px;background:var(--border);margin:4px 14px 14px"></div>
@@ -2752,17 +2780,12 @@
             <span id="mileageSettingsIcon" style="font-size:12px; transition:transform .3s; transform:rotate(0deg)">▼</span>
           </div>
           <div id="mileageSettingsSection" style="display:none">
-            <div class="s-sub" style="margin-bottom:12px">Used for the daily driving log and for Leave by. The route starts and ends at home. The first appointment of the day starts from here.</div>
-            <label class="fl">Home address</label>
-            <input type="text" class="fi" id="mileageHome" autocomplete="street-address"
-              value=""
-              placeholder="Street, city, state, ZIP" style="margin-bottom:6px">
-            <div id="mileageHomePrompt" style="display:block;font-size:12px;font-weight:700;color:#92400E;line-height:1.4;margin-bottom:10px">Add your home address. Mileage starts and ends there. It stays blank until you save one.</div>
+            <div class="s-sub" style="margin-bottom:12px">Used for the daily driving log and for Leave by. The route starts and ends at the home address in My Profile. The first appointment of the day starts from there.</div>
             <label class="fl">IRS business standard mileage rate ($ per mile)</label>
             <input type="number" class="fi" id="mileageRate" inputmode="decimal" min="0" step="0.001" value="0.76"
               style="margin-bottom:6px">
             <div style="font-size:11px;color:var(--muted);line-height:1.45;margin-bottom:12px">
-              The first drive of each day starts at this address. The dashboard deduction uses the IRS table by date:
+              The first drive of each day starts at your home address. The dashboard deduction uses the IRS table by date:
               <strong>72.5¢</strong> for January 1–June 30, 2026 and <strong>76¢</strong> for July 1–December 31, 2026.
               This box is the rate stored on the mileage log. Type dollars (0.76) or cents (76).
             </div>
@@ -2834,30 +2857,7 @@
             <button type="button" onclick="saveReferralLinkSetting()" style="width:100%;padding:12px;border:1.5px solid var(--border);border-radius:10px;background:#fff;color:#000;font-family:'Inter',sans-serif;font-size:13px;font-weight:700;cursor:pointer;margin-bottom:12px">Save referral link</button>
             <label class="fl">Night mockups</label>
             <button type="button" id="mockupEnabledToggle" data-mockup-toggle="on" onclick="toggleMockupsEnabled()" style="width:100%;min-height:44px;padding:12px;border:1.5px solid #86EFAC;border-radius:10px;background:#F0FDF4;color:#166534;font-family:'Inter',sans-serif;font-size:15px;font-weight:800;cursor:pointer;margin-bottom:8px">Night mockups: On</button>
-            <div style="font-size:11px;color:var(--muted);line-height:1.4;margin-bottom:12px">On shows Night mockup on a lead and can make the picture. Off hides it. Nothing is generated and nothing is texted.</div>
-            <div id="ownMockupBot" style="margin-bottom:14px;padding:12px;border:1.5px solid var(--border);border-radius:12px;background:#F9FAFB">
-              <div style="font-size:14px;font-weight:800;margin-bottom:4px">Use my own mockup bot</div>
-              <div id="ownBotReferral" style="margin-bottom:8px"></div>
-              <div id="grokReferralEditor" style="display:none;margin-bottom:10px">
-                <label class="fl" for="grokReferralUrl">Grok referral link</label>
-                <input type="url" class="fi" id="grokReferralUrl" placeholder="https://" style="margin-bottom:8px;font-size:13px">
-                <button type="button" onclick="saveGrokReferral()" style="width:100%;min-height:44px;padding:12px;border:1.5px solid var(--border);border-radius:10px;background:#fff;color:#000;font-family:'Inter',sans-serif;font-size:13px;font-weight:700;cursor:pointer">Save Grok referral link</button>
-                <div style="font-size:11px;color:var(--muted);line-height:1.4;margin-top:6px">Only you can change this. Other reps see it as Set up Grok Bot.</div>
-              </div>
-              <label class="fl" for="mockupWebhookUrl">My bot's webhook URL</label>
-              <input type="url" class="fi" id="mockupWebhookUrl" placeholder="https://" inputmode="url" autocomplete="off" style="margin-bottom:8px;font-size:13px">
-              <button type="button" onclick="saveOwnMockupWebhook()" style="width:100%;min-height:44px;padding:12px;border:1.5px solid var(--border);border-radius:10px;background:#fff;color:#000;font-family:'Inter',sans-serif;font-size:13px;font-weight:700;cursor:pointer;margin-bottom:10px">Save webhook URL</button>
-              <label class="fl" for="mockupUploadKey">My upload key</label>
-              <input type="text" class="fi" id="mockupUploadKey" readonly autocomplete="off" spellcheck="false" style="margin-bottom:8px;font-size:12px">
-              <div style="display:flex;gap:8px;margin-bottom:8px">
-                <button type="button" onclick="copyOwnMockupKey()" style="flex:1;min-height:44px;padding:12px;border:1.5px solid var(--border);border-radius:10px;background:#fff;color:#000;font-family:'Inter',sans-serif;font-size:13px;font-weight:700;cursor:pointer">Copy key</button>
-                <button type="button" id="mockupKeyGenerate" onclick="generateOwnMockupKey()" style="flex:1;min-height:44px;padding:12px;border:none;border-radius:10px;background:var(--green);color:#fff;font-family:'Inter',sans-serif;font-size:13px;font-weight:700;cursor:pointer">Generate key</button>
-              </div>
-              <div style="font-size:12px;line-height:1.45;color:var(--text);margin-bottom:8px">1. Make a Grok Bot.<br>2. Create a routine triggered by a webhook, and paste the prompt below.<br>3. Paste that routine's webhook URL into the field above.<br>4. Save the upload key as a secret on the bot box at /home/box/secrets/mockup_upload_key.</div>
-              <label class="fl" for="mockupRoutinePrompt">Mockup prompt</label>
-              <textarea class="fi" id="mockupRoutinePrompt" readonly style="min-height:140px;margin-bottom:8px;font-size:12px"></textarea>
-              <button type="button" onclick="copyOwnMockupPrompt()" style="width:100%;min-height:44px;padding:12px;border:1.5px solid var(--border);border-radius:10px;background:#fff;color:#000;font-family:'Inter',sans-serif;font-size:13px;font-weight:700;cursor:pointer">Copy prompt</button>
-            </div>
+            <div style="font-size:11px;color:var(--muted);line-height:1.4;margin-bottom:12px">On shows Night mockup on a lead and can make the picture. Off hides it. Nothing is generated and nothing is texted. Your Grok bot and referral link are in My Profile.</div>
             <label class="fl">Night mockup text</label>
             <textarea class="fi" id="mockupSmsTemplate" style="min-height:88px;margin-bottom:8px;font-size:13px"></textarea>
             <div style="font-size:11px;color:var(--muted);line-height:1.4;margin-bottom:8px">Used by Text mockup, next to the other text templates. The app never sends it. You pick the contact and tap Send. [First name] is the customer's first name. [RepName] is the first name in My Profile.</div>
@@ -4226,6 +4226,8 @@
 
       _repName = first;
       _repPhone = phone;
+      const homeInput = document.getElementById('mileageHome');
+      if (homeInput) await persistHomeAddress(homeInput.value);
       toast('Profile saved ✓', 'ok');
     }
 
@@ -12431,6 +12433,27 @@
       setTimeout(() => URL.revokeObjectURL(a.href), 1500);
     }
 
+    async function persistHomeAddress(home) {
+      const trimmed = String(home || '').trim();
+      mileageSettings.home_address = trimmed;
+      const session = await mileageSession();
+      try {
+        if (session) localStorage.setItem(mileageStorageKey(session.user.id, 'mileage_home'), trimmed);
+      } catch (e) {}
+      updateMileageHomePrompt();
+      const homeInput = document.getElementById('mileageHome');
+      if (homeInput && document.activeElement !== homeInput) homeInput.value = trimmed;
+      if (!session || !sb) return true;
+      const rate = mileageSettings.mileage_rate || mileageRate();
+      const { error } = await sb.from('mileage_settings').upsert({
+        user_id: session.user.id,
+        home_address: trimmed,
+        mileage_rate: rate,
+        updated_at: new Date().toISOString()
+      });
+      return !error;
+    }
+
     function updateMileageHomePrompt() {
       const prompt = document.getElementById('mileageHomePrompt');
       if (!prompt) return;
@@ -13708,8 +13731,8 @@
     function openOwnMockupSettings() {
       closeOwnMockupSetup();
       if (typeof goTo === 'function') goTo('set');
-      const section = document.getElementById('smsConfigSection');
-      const icon = document.getElementById('smsIcon');
+      const section = document.getElementById('profileSection');
+      const icon = document.getElementById('profileIcon');
       if (section) section.style.display = 'block';
       if (icon) icon.style.transform = 'rotate(-180deg)';
       const target = document.getElementById('ownMockupBot');
@@ -13731,12 +13754,12 @@
       el.setAttribute('aria-modal', 'true');
       el.style.cssText = 'position:fixed;inset:0;z-index:10060;background:rgba(15,23,42,.45);display:flex;align-items:flex-end;justify-content:center';
       el.addEventListener('click', (event) => { if (event.target === el) closeOwnMockupSetup(); });
-      const message = (window.V2 && window.V2.MOCKUP_SETUP_POPUP) || 'Night mockups run on your own Grok Bot. Set one up in a few minutes, then paste its webhook in Settings.';
+      const message = (window.V2 && window.V2.MOCKUP_SETUP_POPUP) || 'Night mockups run on your own Grok Bot. Set one up in a few minutes, then paste its webhook in Profile.';
       el.innerHTML = '<div style="width:100%;max-width:480px;background:#fff;border-radius:18px 18px 0 0;padding:16px 16px calc(20px + env(safe-area-inset-bottom));box-shadow:0 -8px 30px rgba(0,0,0,.18)">'
         + '<div style="font-size:17px;font-weight:900;margin-bottom:8px">Night mockup</div>'
         + '<div style="font-size:14px;line-height:1.45;margin-bottom:12px">' + escHtml(message) + '</div>'
         + grokSetupLinkHtml()
-        + '<button type="button" class="appt-action" data-open-mockup-settings="1" onclick="openOwnMockupSettings()" style="width:100%;margin-top:8px;background:var(--green);color:#fff;border:none">Open Settings</button>'
+        + '<button type="button" class="appt-action" data-open-mockup-settings="1" onclick="openOwnMockupSettings()" style="width:100%;margin-top:8px;background:var(--green);color:#fff;border:none">Open Profile</button>'
         + '<button type="button" class="appt-action" onclick="closeOwnMockupSetup()" style="width:100%;margin-top:8px;background:#fff;color:#374151;border:1.5px solid var(--border)">Not now</button>'
         + '</div>';
       document.body.appendChild(el);
@@ -14431,8 +14454,10 @@
       }
       if (hash === '#settings') {
         goTo('set');
+        const profile = document.getElementById('profileSection');
         const miles = document.getElementById('mileageSettingsSection');
         const sms = document.getElementById('smsConfigSection');
+        if (profile) profile.style.display = 'block';
         if (miles) miles.style.display = 'block';
         if (sms) sms.style.display = 'block';
         loadMockupSmsUI();
