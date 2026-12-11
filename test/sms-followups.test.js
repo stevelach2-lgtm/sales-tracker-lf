@@ -556,7 +556,8 @@ test('unpaid funded commission jobs use blue text', () => {
   assert.equal(html.includes('const fundedColor = commFundedTextColor(j)'), true);
   assert.equal(html.includes('Blue = funded'), false);
   assert.equal(html.includes('Funded (being paid)'), false);
-  assert.equal(html.includes('esFunded'), false);
+  assert.match(html, /Mark funded/);
+  assert.match(html, /toggleCommFunded/);
   const sql = fs.readFileSync(path.join(__dirname, '..', 'migrations', '2026-10-23_add_funded_flag.sql'), 'utf8');
   assert.equal(sql.includes('add column if not exists is_funded boolean not null default false'), true);
   assert.equal(sql.includes('add column if not exists funded_at date'), true);

@@ -3705,6 +3705,13 @@
           <div class="paid-chk" id="esPaidChk"></div>
           <span class="paid-lbl">Commission Paid</span>
         </div>
+        <div class="paid-row" onclick="esToggleFunded()" style="margin-top:7px">
+          <div class="paid-chk" id="markFundedChk"></div>
+          <div>
+            <div class="paid-lbl">Mark funded</div>
+            <div id="markFundedWhen" style="font-size:11px;font-weight:800;color:#1565c0"></div>
+          </div>
+        </div>
         <div style="height:1px;background:var(--border);margin:4px 0 10px"></div>
         <div class="paid-row" onclick="esToggleCancelled()"
           style="background:#FFF8F8;padding:9px 10px;border-radius:9px;border:1.5px solid #FECDD3">
@@ -7216,6 +7223,8 @@
     let esIsPaid = false;
     let esCancelled = false;
     let esBtd = false;
+    let markFundedOn = false;
+    let markFundedOnDate = null;
     let esStatus = 'sold';
     let esCustomerAddress = null;
     let esOriginalNsDate = null;
@@ -7359,7 +7368,7 @@
 
     // Unknown footage/quote_items (and other optional columns) are dropped and the write is retried.
     async function writeLeadTolerant(writeFn, payload, extraCols) {
-      const optional = ['footage', 'quote_items', 'par_price', 'retail_price', 'followup_status', 'followup_stopped_reason', 'drove_there', 'self_gen'].concat(extraCols || []);
+      const optional = ['footage', 'quote_items', 'par_price', 'retail_price', 'followup_status', 'followup_stopped_reason', 'drove_there', 'self_gen', 'is_funded', 'funded_at'].concat(extraCols || []);
       let row = Object.assign({}, payload);
       let result = await writeFn(row);
       for (let n = 0; result && result.error && n < optional.length; n++) {
@@ -7458,6 +7467,9 @@
         l.status === 'not_sold' ? stripLeadingQuoteRefNotes(l.notes || '') : (l.notes || '');
       esIsPaid = l.commission_paid || false;
       document.getElementById('esPaidChk').classList.toggle('on', esIsPaid);
+      markFundedOn = jobIsFunded(l);
+      markFundedOnDate = l.funded_at || null;
+      paintMarkFunded();
       esCancelled = l.is_cancelled || false;
       document.getElementById('esCancelledChk').classList.toggle('on', esCancelled);
       esBtd = l.is_btd || false;
@@ -7610,6 +7622,17 @@
       esIsPaid = !esIsPaid;
       document.getElementById('esPaidChk').classList.toggle('on', esIsPaid);
     }
+    function paintMarkFunded() {
+      const box = document.getElementById('markFundedChk');
+      if (box) box.classList.toggle('on', markFundedOn);
+      const when = document.getElementById('markFundedWhen');
+      if (when) when.textContent = fundedBadgeText({ is_funded: markFundedOn, funded_at: markFundedOnDate });
+    }
+    function esToggleFunded() {
+      markFundedOn = !markFundedOn;
+      markFundedOnDate = markFundedOn ? (markFundedOnDate || todayEtKey()) : null;
+      paintMarkFunded();
+    }
     function esToggleCancelled() {
       esCancelled = !esCancelled;
       document.getElementById('esCancelledChk').classList.toggle('on', esCancelled);
@@ -7650,6 +7673,9 @@
         payload.retail_percentage = optionalAmount(document.getElementById('esRetailPct').value);
         payload.commission_percentage = optionalAmount(document.getElementById('esCommPct').value);
         payload.commission_paid = esIsPaid;
+        const fundedPatch = fundedMarkPatch(markFundedOn, markFundedOnDate || todayEtKey());
+        payload.is_funded = fundedPatch.is_funded;
+        payload.funded_at = fundedPatch.funded_at;
         payload.is_cancelled = esCancelled;
         payload.is_btd = esBtd;
         payload.reason_id = null;
@@ -7667,6 +7693,8 @@
           payload.install_date = null;
           payload.commission_amount = null;
           payload.commission_paid = false;
+          payload.is_funded = false;
+          payload.funded_at = null;
         }
         payload.footage = footageNumber(document.getElementById('esNsFootage')?.value);
         if (Array.isArray(esQuoteItems)) payload.quote_items = esQuoteItems;
@@ -7926,6 +7954,25 @@
       return '#1565c0';
     }
 
+    function jobIsFunded(job) {
+      return !!(job && (job.is_funded === true || job.is_funded === 'true'));
+    }
+
+    function fundedMarkPatch(funded, today) {
+      if (funded) return { is_funded: true, funded_at: today || null };
+      return { is_funded: false, funded_at: null };
+    }
+
+    function fundedBadgeText(job) {
+      if (!jobIsFunded(job)) return '';
+      const raw = job.funded_at ? String(job.funded_at).slice(0, 10) : '';
+      if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+        const parts = raw.split('-');
+        return 'Funded ' + Number(parts[1]) + '/' + Number(parts[2]) + '/' + parts[0];
+      }
+      return 'Funded';
+    }
+
     let commView = 'all';
 
     function commissionMissing(lead) {
@@ -7990,9 +8037,16 @@
         .not('install_date', 'is', null)
         .eq('commission_paid', false)
         .order('install_date', { ascending: true });
-      let commRes = await commQuery(commBaseCols + ',is_funded');
-      if (commRes.error && /self_gen/i.test(commRes.error.message || '')) commRes = await commQuery(commBaseCols.replace(',self_gen', '') + ',is_funded');
-      if (commRes.error && /is_funded/i.test(commRes.error.message || '')) commRes = await commQuery(commBaseCols.replace(',self_gen', ''));
+      let commCols = commBaseCols + ',is_funded,funded_at';
+      let commRes = await commQuery(commCols);
+      const commOptional = ['funded_at', 'is_funded', 'self_gen', 'lead_type'];
+      for (let n = 0; commRes && commRes.error && n < commOptional.length; n++) {
+        const msg = String(commRes.error.message || '').toLowerCase();
+        const hit = commOptional.find(col => commCols.split(',').includes(col) && msg.includes(col));
+        if (!hit) break;
+        commCols = commCols.split(',').filter(col => col !== hit).join(',');
+        commRes = await commQuery(commCols);
+      }
       const leads = commRes.data;
       const error = commRes.error;
 
@@ -8079,6 +8133,8 @@
         <span>
           <span onclick="openLeadEdit('${j.id}')" style="font-size:13px;font-weight:700;color:${fundedColor || 'var(--green-dark)'};text-decoration:underline;text-underline-offset:2px;cursor:pointer">${j.job_number || '<span style="color:var(--muted);font-weight:400;text-decoration:none">tap to edit</span>'}</span>
           ${dueBits.badge}
+          ${fundedBadgeText(j) ? '<div class="funded-badge" data-funded="1" style="font-size:10px;font-weight:800;color:#1565c0;margin-top:2px">' + escHtml(fundedBadgeText(j)) + '</div>' : ''}
+          <button type="button" data-mark-funded="1" onclick="toggleCommFunded('${j.id}', ${jobIsFunded(j) ? 'false' : 'true'})" style="margin-top:4px;background:${jobIsFunded(j) ? '#E3F2FD' : '#fff'};color:#1565c0;border:1.5px solid #90CAF9;border-radius:8px;padding:6px 8px;font-family:'Inter',sans-serif;font-size:11px;font-weight:800;cursor:pointer">${jobIsFunded(j) ? 'Unmark funded' : 'Mark funded'}</button>
           ${pushWeeks > 0
             ? `<div style="font-size:9px;font-weight:700;color:#9333EA;margin-top:2px">⏭️ Pushed +${pushWeeks} cycle${pushWeeks > 1 ? 's' : ''} &nbsp;<span onclick="pushCommCycle('${j.id}',${pushWeeks},'${j.install_date}')" style="text-decoration:underline;cursor:pointer;color:#9333EA;font-weight:700">push again</span> &nbsp;<span onclick="resetCommPush('${j.id}')" style="text-decoration:underline;cursor:pointer;color:var(--muted);font-weight:600">undo</span></div>`
             : `<div style="margin-top:2px"><span onclick="pushCommCycle('${j.id}',${pushWeeks},'${j.install_date}')" style="font-size:9px;font-weight:700;color:#9333EA;text-decoration:underline;cursor:pointer">⏭️ Push to next cycle</span></div>`}
@@ -8099,6 +8155,21 @@
       });
 
       el.innerHTML = html;
+    }
+
+    async function toggleCommFunded(id, funded) {
+      const patch = fundedMarkPatch(!!funded, todayEtKey());
+      let saved = await sb.from('leads').update(patch).eq('id', id);
+      if (saved.error && /funded_at/i.test(saved.error.message || '')) {
+        saved = await sb.from('leads').update({ is_funded: patch.is_funded }).eq('id', id);
+      }
+      if (saved.error && /is_funded/i.test(saved.error.message || '')) {
+        toast('Funded is not in the database yet', 'err');
+        return;
+      }
+      if (saved.error) { toast('Could not update funded', 'err'); return; }
+      toast(funded ? 'Marked funded' : 'Funded removed', 'ok');
+      loadComm();
     }
 
     async function toggleCommPaid(id, newVal, amount) {
