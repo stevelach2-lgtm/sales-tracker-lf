@@ -1,5 +1,6 @@
 {
   "buildCommand": "node scripts/stamp-version.js",
+  "outputDirectory": "public",
   "headers": [
     {
       "source": "/version.json",
