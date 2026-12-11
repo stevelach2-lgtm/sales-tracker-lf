@@ -306,13 +306,14 @@ test('only the owner can save the Grok referral link', async () => {
   assert.equal(saved[0].user_id, OWNER);
 });
 
-test('the setup popup offers the referral link and Profile, and hides the link when it is missing', async () => {
+test('the setup popup points at Copy setup prompt and does not offer a Grok referral link', async () => {
   const htmlPath = path.join(__dirname, '..', 'index.html');
   let html = fs.readFileSync(htmlPath, 'utf8');
-  assert.match(html, /Use my own mockup bot/);
-  assert.match(html, /My bot's webhook URL/);
-  assert.match(html, /Mockup prompt/);
-  assert.match(html, /Grok referral link/);
+  assert.match(html, /Copy setup prompt/);
+  assert.match(html, /Copy this prompt and paste it into your Grok Bot to set up mockups/);
+  assert.equal(html.includes('Grok referral link'), false);
+  assert.equal(html.includes('Set up Grok Bot'), false);
+  assert.equal(html.includes('Use my own mockup bot'), false);
   assert.equal(html.includes('MOCKUP_UPLOAD_SECRET'), false);
   assert.equal(html.includes('SUPABASE_SERVICE_ROLE'), false);
   html = html.replace(/<script src="[^"]+"><\/script>\n/g, '');
@@ -321,22 +322,21 @@ test('the setup popup offers the referral link and Profile, and hides the link w
   const window = dom.window;
   const document = window.document;
   window.V2 = v2;
-  window._mockupNeedsOwnBot = true;
-  window._grokReferralUrl = 'https://grok.example/join';
   window.openOwnMockupSetup();
   const popup = document.getElementById('ownMockupSetup');
   assert.ok(popup);
-  assert.match(popup.textContent, /Night mockups run on your own Grok Bot/);
-  assert.match(popup.textContent, /Steve gets a reward if you subscribe through this link/);
-  const setup = popup.querySelector('[data-grok-setup]');
-  assert.equal(setup.getAttribute('href'), 'https://grok.example/join');
-  assert.equal(setup.getAttribute('target'), '_blank');
+  assert.match(popup.textContent, /Copy setup prompt/);
+  assert.equal(popup.querySelector('[data-grok-setup]'), null);
+  assert.equal(popup.textContent.includes('Steve gets a reward'), false);
   assert.equal(popup.querySelector('[data-open-mockup-settings]').textContent, 'Open Profile');
-  window.closeOwnMockupSetup();
-  window._grokReferralUrl = '';
-  window.openOwnMockupSetup();
-  const plain = document.getElementById('ownMockupSetup');
-  assert.equal(plain.querySelector('[data-grok-setup]'), null);
-  assert.equal(plain.textContent.includes('Steve gets a reward'), false);
-  assert.match(plain.textContent, /Open Profile/);
+  window.paintOwnMockupBot({ isOwner: true, ownWebhook: 'https://rep.example/hook', uploadKey: 'secret-key' });
+  assert.equal(document.getElementById('ownMockupBot').style.display, 'none');
+  window.paintOwnMockupBot({ isOwner: false, ownWebhook: '', uploadKey: '' });
+  assert.equal(document.getElementById('ownMockupBot').style.display, 'block');
+  assert.equal(document.getElementById('mockupConnectionStatus').textContent, 'Not connected');
+  assert.equal(document.getElementById('mockupDisconnect').style.display, 'none');
+  window.paintOwnMockupBot({ isOwner: false, ownWebhook: 'https://rep.example/hook', uploadKey: 'rep-key' });
+  assert.equal(document.getElementById('mockupConnectionStatus').getAttribute('data-mockup-connection'), 'on');
+  assert.equal(document.getElementById('mockupConnectionStatus').textContent, 'Connected ✓');
+  assert.equal(document.getElementById('mockupDisconnect').style.display, 'inline');
 });

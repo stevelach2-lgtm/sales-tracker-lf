@@ -21,14 +21,17 @@ test('home address and Grok settings live in My Profile and not in the other set
   assert.equal(profile.contains(document.getElementById('mileageHome')), true);
   assert.equal(profile.contains(document.getElementById('mileageHomePrompt')), true);
   assert.equal(profile.contains(document.getElementById('ownMockupBot')), true);
-  assert.equal(profile.contains(document.getElementById('grokReferralUrl')), true);
+  assert.equal(profile.contains(document.getElementById('copySetupPrompt')), true);
+  assert.equal(document.getElementById('grokReferralUrl'), null);
   assert.equal(miles.contains(document.getElementById('mileageHome')), false);
   assert.equal(miles.contains(document.getElementById('mileageRate')), true);
   assert.equal(sms.contains(document.getElementById('ownMockupBot')), false);
-  assert.equal(sms.contains(document.getElementById('grokReferralUrl')), false);
   assert.equal(sms.contains(document.getElementById('fuReferralLink')), true);
   assert.equal(document.querySelectorAll('#mileageHome').length, 1);
-  assert.equal(document.querySelectorAll('#grokReferralUrl').length, 1);
+  const advanced = document.getElementById('mockupAdvanced');
+  assert.equal(advanced.contains(document.getElementById('mockupWebhookUrl')), true);
+  assert.equal(advanced.contains(document.getElementById('mockupUploadKey')), true);
+  assert.equal(document.getElementById('mockupConnectionStatus').textContent, 'Not connected');
 });
 
 test('saving the profile keeps the home address on the same mileage keys', async () => {
