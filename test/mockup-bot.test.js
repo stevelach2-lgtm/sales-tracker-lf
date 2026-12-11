@@ -306,7 +306,7 @@ test('only the owner can save the Grok referral link', async () => {
   assert.equal(saved[0].user_id, OWNER);
 });
 
-test('the setup popup offers the referral link and Settings, and hides the link when it is missing', async () => {
+test('the setup popup offers the referral link and Profile, and hides the link when it is missing', async () => {
   const htmlPath = path.join(__dirname, '..', 'index.html');
   let html = fs.readFileSync(htmlPath, 'utf8');
   assert.match(html, /Use my own mockup bot/);
@@ -331,12 +331,12 @@ test('the setup popup offers the referral link and Settings, and hides the link 
   const setup = popup.querySelector('[data-grok-setup]');
   assert.equal(setup.getAttribute('href'), 'https://grok.example/join');
   assert.equal(setup.getAttribute('target'), '_blank');
-  assert.equal(popup.querySelector('[data-open-mockup-settings]').textContent, 'Open Settings');
+  assert.equal(popup.querySelector('[data-open-mockup-settings]').textContent, 'Open Profile');
   window.closeOwnMockupSetup();
   window._grokReferralUrl = '';
   window.openOwnMockupSetup();
   const plain = document.getElementById('ownMockupSetup');
   assert.equal(plain.querySelector('[data-grok-setup]'), null);
   assert.equal(plain.textContent.includes('Steve gets a reward'), false);
-  assert.match(plain.textContent, /Open Settings/);
+  assert.match(plain.textContent, /Open Profile/);
 });
