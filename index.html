@@ -2747,27 +2747,24 @@
               💳 View Business Card
             </button>
             <div id="ownMockupBot" style="margin-top:14px;padding:12px;border:1.5px solid var(--border);border-radius:12px;background:#F9FAFB">
-              <div style="font-size:14px;font-weight:800;margin-bottom:4px">Use my own mockup bot</div>
-              <div id="ownBotReferral" style="margin-bottom:8px"></div>
-              <div id="grokReferralEditor" style="display:none;margin-bottom:10px">
-                <label class="fl" for="grokReferralUrl">Grok referral link</label>
-                <input type="url" class="fi" id="grokReferralUrl" placeholder="https://" style="margin-bottom:8px;font-size:13px">
-                <button type="button" onclick="saveGrokReferral()" style="width:100%;min-height:44px;padding:12px;border:1.5px solid var(--border);border-radius:10px;background:#fff;color:#000;font-family:'Inter',sans-serif;font-size:13px;font-weight:700;cursor:pointer">Save Grok referral link</button>
-                <div style="font-size:11px;color:var(--muted);line-height:1.4;margin-top:6px">Only you can change this. Other reps see it as Set up Grok Bot.</div>
-              </div>
-              <label class="fl" for="mockupWebhookUrl">My bot's webhook URL</label>
-              <input type="url" class="fi" id="mockupWebhookUrl" placeholder="https://" inputmode="url" autocomplete="off" style="margin-bottom:8px;font-size:13px">
-              <button type="button" onclick="saveOwnMockupWebhook()" style="width:100%;min-height:44px;padding:12px;border:1.5px solid var(--border);border-radius:10px;background:#fff;color:#000;font-family:'Inter',sans-serif;font-size:13px;font-weight:700;cursor:pointer;margin-bottom:10px">Save webhook URL</button>
-              <label class="fl" for="mockupUploadKey">My upload key</label>
-              <input type="text" class="fi" id="mockupUploadKey" readonly autocomplete="off" spellcheck="false" style="margin-bottom:8px;font-size:12px">
-              <div style="display:flex;gap:8px;margin-bottom:8px">
-                <button type="button" onclick="copyOwnMockupKey()" style="flex:1;min-height:44px;padding:12px;border:1.5px solid var(--border);border-radius:10px;background:#fff;color:#000;font-family:'Inter',sans-serif;font-size:13px;font-weight:700;cursor:pointer">Copy key</button>
-                <button type="button" id="mockupKeyGenerate" onclick="generateOwnMockupKey()" style="flex:1;min-height:44px;padding:12px;border:none;border-radius:10px;background:var(--green);color:#fff;font-family:'Inter',sans-serif;font-size:13px;font-weight:700;cursor:pointer">Generate key</button>
-              </div>
-              <div style="font-size:12px;line-height:1.45;color:var(--text);margin-bottom:8px">1. Make a Grok Bot.<br>2. Create a routine triggered by a webhook, and paste the prompt below.<br>3. Paste that routine's webhook URL into the field above.<br>4. Save the upload key as a secret on the bot box at /home/box/secrets/mockup_upload_key.</div>
-              <label class="fl" for="mockupRoutinePrompt">Mockup prompt</label>
-              <textarea class="fi" id="mockupRoutinePrompt" readonly style="min-height:140px;margin-bottom:8px;font-size:12px"></textarea>
-              <button type="button" onclick="copyOwnMockupPrompt()" style="width:100%;min-height:44px;padding:12px;border:1.5px solid var(--border);border-radius:10px;background:#fff;color:#000;font-family:'Inter',sans-serif;font-size:13px;font-weight:700;cursor:pointer">Copy prompt</button>
+              <div style="font-size:13px;line-height:1.45;margin-bottom:10px">Copy this prompt and paste it into your Grok Bot to set up mockups</div>
+              <button type="button" id="copySetupPrompt" onclick="copyRepSetupPrompt()" style="width:100%;min-height:48px;padding:14px;border:none;border-radius:10px;background:var(--green);color:#fff;font-family:'Inter',sans-serif;font-size:15px;font-weight:800;cursor:pointer;margin-bottom:10px">Copy setup prompt</button>
+              <div id="mockupConnectionStatus" data-mockup-connection="off" style="font-size:14px;font-weight:800;margin-bottom:6px">Not connected</div>
+              <button type="button" id="mockupDisconnect" data-mockup-disconnect="1" onclick="disconnectOwnMockup()" style="display:none;padding:0;border:none;background:none;color:#1D4ED8;font-family:'Inter',sans-serif;font-size:13px;font-weight:700;text-decoration:underline;cursor:pointer">Disconnect</button>
+              <details id="mockupAdvanced" style="margin-top:12px">
+                <summary style="font-size:13px;font-weight:700;cursor:pointer">Advanced</summary>
+                <div style="margin-top:10px">
+                  <label class="fl" for="mockupWebhookUrl">My bot's webhook URL</label>
+                  <input type="url" class="fi" id="mockupWebhookUrl" placeholder="https://" inputmode="url" autocomplete="off" style="margin-bottom:8px;font-size:13px">
+                  <button type="button" onclick="saveOwnMockupWebhook()" style="width:100%;min-height:44px;padding:12px;border:1.5px solid var(--border);border-radius:10px;background:#fff;color:#000;font-family:'Inter',sans-serif;font-size:13px;font-weight:700;cursor:pointer;margin-bottom:10px">Save webhook URL</button>
+                  <label class="fl" for="mockupUploadKey">My upload key</label>
+                  <input type="text" class="fi" id="mockupUploadKey" readonly autocomplete="off" spellcheck="false" style="margin-bottom:8px;font-size:12px">
+                  <div style="display:flex;gap:8px">
+                    <button type="button" onclick="copyOwnMockupKey()" style="flex:1;min-height:44px;padding:12px;border:1.5px solid var(--border);border-radius:10px;background:#fff;color:#000;font-family:'Inter',sans-serif;font-size:13px;font-weight:700;cursor:pointer">Copy key</button>
+                    <button type="button" id="mockupKeyGenerate" onclick="generateOwnMockupKey()" style="flex:1;min-height:44px;padding:12px;border:none;border-radius:10px;background:var(--green);color:#fff;font-family:'Inter',sans-serif;font-size:13px;font-weight:700;cursor:pointer">Generate key</button>
+                  </div>
+                </div>
+              </details>
             </div>
           </div>
         </div>
@@ -2857,7 +2854,7 @@
             <button type="button" onclick="saveReferralLinkSetting()" style="width:100%;padding:12px;border:1.5px solid var(--border);border-radius:10px;background:#fff;color:#000;font-family:'Inter',sans-serif;font-size:13px;font-weight:700;cursor:pointer;margin-bottom:12px">Save referral link</button>
             <label class="fl">Night mockups</label>
             <button type="button" id="mockupEnabledToggle" data-mockup-toggle="on" onclick="toggleMockupsEnabled()" style="width:100%;min-height:44px;padding:12px;border:1.5px solid #86EFAC;border-radius:10px;background:#F0FDF4;color:#166534;font-family:'Inter',sans-serif;font-size:15px;font-weight:800;cursor:pointer;margin-bottom:8px">Night mockups: On</button>
-            <div style="font-size:11px;color:var(--muted);line-height:1.4;margin-bottom:12px">On shows Night mockup on a lead and can make the picture. Off hides it. Nothing is generated and nothing is texted. Your Grok bot and referral link are in My Profile.</div>
+            <div style="font-size:11px;color:var(--muted);line-height:1.4;margin-bottom:12px">On shows Night mockup on a lead and can make the picture. Off hides it. Nothing is generated and nothing is texted. The setup prompt for your Grok bot is in My Profile.</div>
             <label class="fl">Night mockup text</label>
             <textarea class="fi" id="mockupSmsTemplate" style="min-height:88px;margin-bottom:8px;font-size:13px"></textarea>
             <div style="font-size:11px;color:var(--muted);line-height:1.4;margin-bottom:8px">Used by Text mockup, next to the other text templates. The app never sends it. You pick the contact and tap Send. [First name] is the customer's first name. [RepName] is the first name in My Profile.</div>
@@ -13739,13 +13736,6 @@
       if (target && target.scrollIntoView) target.scrollIntoView({ block: 'start' });
     }
 
-    function grokSetupLinkHtml() {
-      const link = window._grokReferralUrl || '';
-      if (!window.V2 || !window.V2.mockupWebhookUrlOk(link)) return '';
-      return '<a class="appt-action" data-grok-setup="1" href="' + escHtml(link) + '" target="_blank" rel="noopener noreferrer" style="display:block;text-align:center;text-decoration:none;background:#111827;color:#fff;border:none">Set up Grok Bot</a>'
-        + '<div style="font-size:12px;color:var(--muted);line-height:1.4;margin-top:8px">' + escHtml(window.V2.MOCKUP_REFERRAL_NOTE) + '</div>';
-    }
-
     function openOwnMockupSetup() {
       closeOwnMockupSetup();
       const el = document.createElement('div');
@@ -13754,41 +13744,43 @@
       el.setAttribute('aria-modal', 'true');
       el.style.cssText = 'position:fixed;inset:0;z-index:10060;background:rgba(15,23,42,.45);display:flex;align-items:flex-end;justify-content:center';
       el.addEventListener('click', (event) => { if (event.target === el) closeOwnMockupSetup(); });
-      const message = (window.V2 && window.V2.MOCKUP_SETUP_POPUP) || 'Night mockups run on your own Grok Bot. Set one up in a few minutes, then paste its webhook in Profile.';
+      const message = (window.V2 && window.V2.MOCKUP_SETUP_POPUP) || 'Night mockups run on your own Grok Bot. In My Profile, tap Copy setup prompt and paste it into your bot.';
       el.innerHTML = '<div style="width:100%;max-width:480px;background:#fff;border-radius:18px 18px 0 0;padding:16px 16px calc(20px + env(safe-area-inset-bottom));box-shadow:0 -8px 30px rgba(0,0,0,.18)">'
         + '<div style="font-size:17px;font-weight:900;margin-bottom:8px">Night mockup</div>'
         + '<div style="font-size:14px;line-height:1.45;margin-bottom:12px">' + escHtml(message) + '</div>'
-        + grokSetupLinkHtml()
         + '<button type="button" class="appt-action" data-open-mockup-settings="1" onclick="openOwnMockupSettings()" style="width:100%;margin-top:8px;background:var(--green);color:#fff;border:none">Open Profile</button>'
         + '<button type="button" class="appt-action" onclick="closeOwnMockupSetup()" style="width:100%;margin-top:8px;background:#fff;color:#374151;border:1.5px solid var(--border)">Not now</button>'
         + '</div>';
       document.body.appendChild(el);
     }
 
-    function paintOwnBotReferral() {
-      const el = document.getElementById('ownBotReferral');
-      if (!el) return;
-      if (window._mockupIsOwner) { el.innerHTML = ''; return; }
-      el.innerHTML = grokSetupLinkHtml();
+    function paintMockupConnection(webhook) {
+      const on = !!(window.V2 && window.V2.mockupWebhookUrlOk(webhook));
+      const status = document.getElementById('mockupConnectionStatus');
+      if (status) {
+        status.textContent = on ? 'Connected ✓' : 'Not connected';
+        status.setAttribute('data-mockup-connection', on ? 'on' : 'off');
+      }
+      const disconnect = document.getElementById('mockupDisconnect');
+      if (disconnect) disconnect.style.display = on ? 'inline' : 'none';
+      if (on && window._mockupConnectWatch) {
+        clearInterval(window._mockupConnectWatch);
+        window._mockupConnectWatch = 0;
+      }
     }
 
     function paintOwnMockupBot(body) {
       const info = body || {};
       window._mockupIsOwner = !!info.isOwner;
-      window._grokReferralUrl = info.grokReferralUrl || '';
-      const editor = document.getElementById('grokReferralEditor');
-      if (editor) editor.style.display = info.isOwner ? 'block' : 'none';
-      const referral = document.getElementById('grokReferralUrl');
-      if (referral && info.isOwner && document.activeElement !== referral) referral.value = info.grokReferralUrl || '';
+      const box = document.getElementById('ownMockupBot');
+      if (box) box.style.display = info.isOwner ? 'none' : 'block';
       const urlInput = document.getElementById('mockupWebhookUrl');
       if (urlInput && document.activeElement !== urlInput) urlInput.value = info.ownWebhook || '';
       const keyInput = document.getElementById('mockupUploadKey');
-      if (keyInput) keyInput.value = info.uploadKey || '';
+      if (keyInput && document.activeElement !== keyInput) keyInput.value = info.uploadKey || '';
       const generate = document.getElementById('mockupKeyGenerate');
       if (generate) generate.textContent = info.uploadKey ? 'Regenerate key' : 'Generate key';
-      paintOwnBotReferral();
-      const prompt = document.getElementById('mockupRoutinePrompt');
-      if (prompt && window.V2 && window.V2.mockupRoutinePrompt) prompt.value = window.V2.mockupRoutinePrompt(location.origin);
+      paintMockupConnection(info.ownWebhook || '');
     }
 
     async function ownMockupSession() {
@@ -13815,27 +13807,6 @@
         loadMockupConfig(true);
       } catch (e) {
         toast('Could not save the webhook', 'err');
-      }
-    }
-
-    async function saveGrokReferral() {
-      const input = document.getElementById('grokReferralUrl');
-      const raw = String((input && input.value) || '').trim();
-      if (raw && window.V2 && !window.V2.mockupWebhookUrlOk(raw)) { toast('Use a full https address', 'err'); return; }
-      const session = await ownMockupSession();
-      if (!session) return;
-      try {
-        const res = await fetch('/api/mockup-bot', {
-          method: 'POST',
-          headers: { Authorization: 'Bearer ' + session.access_token, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ grok_referral_url: raw })
-        });
-        const body = await res.json().catch(() => ({}));
-        if (!res.ok || body.error) { toast(body.error || 'Could not save the link', 'err'); return; }
-        toast('Grok referral link saved', 'ok');
-        loadMockupConfig(true);
-      } catch (e) {
-        toast('Could not save the link', 'err');
       }
     }
 
@@ -13876,9 +13847,75 @@
       copyTextValue(keyInput && keyInput.value, 'Key copied');
     }
 
-    function copyOwnMockupPrompt() {
-      const prompt = document.getElementById('mockupRoutinePrompt');
-      copyTextValue(prompt && prompt.value, 'Prompt copied');
+    function watchMockupConnection() {
+      if (window._mockupConnectWatch) clearInterval(window._mockupConnectWatch);
+      let tries = 0;
+      const timer = setInterval(async () => {
+        tries += 1;
+        const status = document.getElementById('mockupConnectionStatus');
+        if ((status && status.getAttribute('data-mockup-connection') === 'on') || tries >= 24) {
+          clearInterval(timer);
+          window._mockupConnectWatch = 0;
+          return;
+        }
+        try { await loadMockupConfig(true); } catch (e) {}
+      }, 5000);
+      window._mockupConnectWatch = timer;
+      if (timer && typeof timer.unref === 'function') timer.unref();
+    }
+
+    async function copyRepSetupPrompt() {
+      let keyInput = document.getElementById('mockupUploadKey');
+      let key = String((keyInput && keyInput.value) || '').trim();
+      if (!key) {
+        const session = await ownMockupSession();
+        if (!session) return;
+        try {
+          const res = await fetch('/api/mockup-key', {
+            method: 'POST',
+            headers: { Authorization: 'Bearer ' + session.access_token }
+          });
+          const body = await res.json().catch(() => ({}));
+          if (!res.ok || body.error || !body.upload_key) {
+            toast(body.error || 'Could not make a key', 'err');
+            return;
+          }
+          key = body.upload_key;
+          if (keyInput) keyInput.value = key;
+          const generate = document.getElementById('mockupKeyGenerate');
+          if (generate) generate.textContent = 'Regenerate key';
+        } catch (e) {
+          toast('Could not make a key', 'err');
+          return;
+        }
+      }
+      const prompt = window.V2 && window.V2.mockupSetupPrompt ? window.V2.mockupSetupPrompt(location.origin, key) : '';
+      await copyTextValue(prompt, 'Setup prompt copied. Paste it into your Grok Bot.');
+      watchMockupConnection();
+    }
+
+    async function disconnectOwnMockup() {
+      const input = document.getElementById('mockupWebhookUrl');
+      if (input) input.value = '';
+      const session = await ownMockupSession();
+      if (!session) return;
+      try {
+        const res = await fetch('/api/mockup-bot', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + session.access_token, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ webhook_url: '' })
+        });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok || body.error) { toast(body.error || 'Could not disconnect', 'err'); return; }
+        toast('Disconnected', 'ok');
+        if (window._mockupConnectWatch) {
+          clearInterval(window._mockupConnectWatch);
+          window._mockupConnectWatch = 0;
+        }
+        loadMockupConfig(true);
+      } catch (e) {
+        toast('Could not disconnect', 'err');
+      }
     }
 
     async function requestNightMockup(leadId) {
@@ -14039,9 +14076,6 @@
       const el = document.getElementById('mockupSmsTemplate');
       if (el && document.activeElement !== el) el.value = mockupSmsTemplate();
       paintMockupEnabledToggle();
-      const prompt = document.getElementById('mockupRoutinePrompt');
-      if (prompt && window.V2 && window.V2.mockupRoutinePrompt) prompt.value = window.V2.mockupRoutinePrompt(location.origin);
-      paintOwnBotReferral();
     }
 
     function saveMockupSmsTemplate() {
