@@ -2451,6 +2451,11 @@
             <input type="datetime-local" class="fi" id="apptAddWhen" style="margin-bottom:8px;font-size:13px;padding:10px 12px">
             <label class="fl">Phone <span style="font-weight:400;color:var(--muted)">(optional)</span></label>
             <input type="tel" class="fi" id="apptAddPhone" placeholder="555-555-5555" autocomplete="tel" style="margin-bottom:8px;font-size:13px;padding:10px 12px">
+            <div style="font-size:13px;font-weight:800;margin-bottom:6px">LeafFilter or Lighting? <span style="color:#E53935">*</span></div>
+            <div id="apptAddProduct" data-product="" style="display:flex;gap:8px;margin-bottom:10px">
+              <button type="button" id="apptProdLf" data-appt-product="leaffilter" aria-pressed="false" onclick="setApptAddProduct('leaffilter')" class="qc-prod-btn" style="min-height:52px;font-size:16px;font-weight:800">LeafFilter</button>
+              <button type="button" id="apptProdLtg" data-appt-product="roofline" aria-pressed="false" onclick="setApptAddProduct('roofline')" class="qc-prod-btn" style="min-height:52px;font-size:16px;font-weight:800">Lighting</button>
+            </div>
             <div id="apptSelfGen" data-self-gen="no" style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px">
               <span style="font-size:13px;font-weight:800">Self-generated lead?</span>
               <span style="display:flex;border:1.5px solid var(--border);border-radius:10px;overflow:hidden">
@@ -9575,7 +9580,7 @@
         + (active ? 'background:#EEF2FF;border-radius:8px;' : '') + '">'
         + '<div style="flex:1;min-width:0">'
         + '<div style="font-size:11px;font-weight:800;color:#4338CA">' + escHtml(apptWhenLabel(a.appointment_at)) + '</div>'
-        + '<div style="font-size:14px;font-weight:800;color:#1E1B4B;line-height:1.3">' + escHtml(a.customer_name || 'No name') + (isSelfGenLead(a) ? ' <span class="self-gen-badge" style="font-size:9px;font-weight:800;background:#DCFCE7;color:#166534;border-radius:4px;padding:1px 5px">Self-gen</span>' : '') + '</div>'
+        + '<div style="font-size:14px;font-weight:800;color:#1E1B4B;line-height:1.3">' + escHtml(a.customer_name || 'No name') + (a.product === 'roofline' || a.product === 'leaffilter' ? ' ' + productBadgeHtml(a.product) : '') + (isSelfGenLead(a) ? ' <span class="self-gen-badge" style="font-size:9px;font-weight:800;background:#DCFCE7;color:#166534;border-radius:4px;padding:1px 5px">Self-gen</span>' : '') + '</div>'
         + '<div style="font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + (a.customer_address ? mapsDirLink(a.customer_address) : '') + '</div>'
         + (a.customer_phone ? '<div style="font-size:11px;color:var(--muted)">' + escHtml(a.customer_phone) + '</div>' : '')
         + (notes ? '<div style="font-size:10px;color:#92400E;margin-top:2px;line-height:1.35">' + escHtml(notes) + '</div>' : '')
@@ -9819,6 +9824,28 @@
       toast('Cleared — logging now adds a new lead', 'ok');
     }
 
+    function setApptAddProduct(product) {
+      const key = product === 'roofline' ? 'roofline' : (product === 'leaffilter' ? 'leaffilter' : '');
+      const root = document.getElementById('apptAddProduct');
+      if (root) root.setAttribute('data-product', key);
+      const lf = document.getElementById('apptProdLf');
+      const ltg = document.getElementById('apptProdLtg');
+      if (lf) {
+        lf.classList.toggle('active', key === 'leaffilter');
+        lf.setAttribute('aria-pressed', key === 'leaffilter' ? 'true' : 'false');
+      }
+      if (ltg) {
+        ltg.classList.toggle('active', key === 'roofline');
+        ltg.setAttribute('aria-pressed', key === 'roofline' ? 'true' : 'false');
+      }
+    }
+
+    function apptAddProduct() {
+      const root = document.getElementById('apptAddProduct');
+      const key = root ? String(root.getAttribute('data-product') || '') : '';
+      return key === 'roofline' || key === 'leaffilter' ? key : '';
+    }
+
     function toggleAddAppt() {
       const form = document.getElementById('apptAddForm');
       if (!form) return;
@@ -9842,7 +9869,9 @@
       const addr = (document.getElementById('apptAddAddr')?.value || '').trim();
       const when = document.getElementById('apptAddWhen')?.value || '';
       const phone = (document.getElementById('apptAddPhone')?.value || '').trim();
+      const product = apptAddProduct();
       if (!name || !addr || !when) { toast('Name, address, and time are required', 'err'); return; }
+      if (!product) { toast('Choose LeafFilter or Lighting', 'err'); return; }
       const appointment_at = etLocalInputToIso(when);
       if (!appointment_at) { toast('Enter a valid date and time', 'err'); return; }
       const addingSelfGen = selfGenChosen('apptSelfGen');
@@ -9855,7 +9884,8 @@
         sales_date: null,
         notes: null,
         self_gen: addingSelfGen,
-        lead_type: addingSelfGen ? 'self_gen' : 'company'
+        lead_type: addingSelfGen ? 'self_gen' : 'company',
+        product: product
       };
       let inserted = await sb.from('leads').insert(newLead).select().single();
       if (inserted.error && /self_gen/i.test(inserted.error.message || '')) {
@@ -9867,6 +9897,7 @@
       document.getElementById('apptAddAddr').value = '';
       document.getElementById('apptAddWhen').value = '';
       document.getElementById('apptAddPhone').value = '';
+      setApptAddProduct('');
       setSelfGen('apptSelfGen', false, false);
       document.getElementById('apptAddForm').style.display = 'none';
       toast('Appointment added', 'ok');
