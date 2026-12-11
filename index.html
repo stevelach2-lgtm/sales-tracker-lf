@@ -8,6 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="LF Sales">
   <meta name="theme-color" content="#00853E">
+  <meta name="app-version" content="dev">
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <title>LeafFilter Sales Tracker</title>
@@ -118,6 +119,32 @@
       padding-bottom: env(safe-area-inset-bottom);
       box-shadow: 0 -3px 12px rgba(0, 0, 0, .07);
       z-index: 99
+    }
+
+    #appUpdateBanner {
+      position: fixed;
+      left: 50%;
+      transform: translateX(-50%);
+      bottom: calc(var(--nav) + 10px + env(safe-area-inset-bottom));
+      width: calc(100% - 24px);
+      max-width: 406px;
+      z-index: 120;
+      border: none;
+      border-radius: 14px;
+      background: #111827;
+      color: #fff;
+      font-family: 'Inter', sans-serif;
+      font-size: 15px;
+      font-weight: 800;
+      line-height: 1.35;
+      text-align: left;
+      padding: 14px 16px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, .28);
+      cursor: pointer;
+    }
+
+    #appUpdateBanner[hidden] {
+      display: none !important;
     }
 
     .ni {
@@ -3192,6 +3219,7 @@
     </div><!-- /main -->
 
     <!-- BOTTOM NAV -->
+    <button type="button" id="appUpdateBanner" hidden onclick="refreshAppVersion()">A new version of the app is available. Tap to refresh.</button>
     <nav class="nav">
       <button class="ni active" id="n-dash" onclick="goTo('dash')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
@@ -3803,6 +3831,7 @@
   <input id="mockupPhotoInput" type="file" accept="image/*" style="display:none" onchange="mockupPhotoChosen(this)">
   <script src="lib/v2-logic.js"></script>
   <script src="lib/day-counts.js"></script>
+  <script src="lib/app-version.js"></script>
   <script>
     // ─────────────────────────────────────────
     // STATE
@@ -3982,7 +4011,68 @@
     // ─────────────────────────────────────────
     // BOOT
     // ─────────────────────────────────────────
+    function loadedAppVersion() {
+      const meta = document.querySelector('meta[name="app-version"]');
+      return (meta && meta.getAttribute('content')) || '';
+    }
+
+    function showAppUpdateBanner() {
+      const el = document.getElementById('appUpdateBanner');
+      if (el) el.hidden = false;
+    }
+
+    async function nudgeWaitingWorker() {
+      if (!navigator.serviceWorker || !navigator.serviceWorker.getRegistration || !window.AppVersion) return;
+      try {
+        const reg = await navigator.serviceWorker.getRegistration();
+        const plan = window.AppVersion.serviceWorkerPlan(reg);
+        if (plan.update) showAppUpdateBanner();
+      } catch (e) {}
+    }
+
+    async function checkAppVersion() {
+      if (!window.AppVersion) return;
+      try {
+        const res = await fetch('/version.json', { cache: 'no-store' });
+        if (!res.ok) return;
+        const body = await res.json();
+        const remote = body && body.version;
+        if (window.AppVersion.shouldOfferUpdate(loadedAppVersion(), remote)) {
+          window._appRemoteVersion = remote;
+          showAppUpdateBanner();
+        }
+      } catch (e) {}
+      await nudgeWaitingWorker();
+    }
+
+    function refreshAppVersion() {
+      const version = window._appRemoteVersion || loadedAppVersion();
+      const next = window.AppVersion
+        ? window.AppVersion.refreshUrl(location.href, version)
+        : location.href;
+      window._appRefreshUrl = next;
+      const go = () => location.replace(next);
+      if (!navigator.serviceWorker || !navigator.serviceWorker.getRegistration) { go(); return; }
+      navigator.serviceWorker.getRegistration().then(reg => {
+        const plan = window.AppVersion.serviceWorkerPlan(reg);
+        if (plan.skipWaiting && reg.waiting) reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+        go();
+      }).catch(go);
+    }
+
+    function startAppVersionWatch() {
+      if (window._appVersionWatching) return;
+      window._appVersionWatching = true;
+      checkAppVersion();
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') checkAppVersion();
+      });
+      window.addEventListener('focus', () => { checkAppVersion(); });
+      window._appVersionTimer = setInterval(checkAppVersion, (window.AppVersion && window.AppVersion.CHECK_MS) || (5 * 60 * 1000));
+    }
+
     async function boot() {
+      startAppVersionWatch();
       if (String(location.search || '').indexOf('v2preview=1') !== -1) {
         const cfgEl = document.getElementById('cfg');
         const appEl = document.getElementById('app');

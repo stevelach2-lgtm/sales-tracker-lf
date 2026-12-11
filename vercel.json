@@ -1,0 +1,15 @@
+{
+  "buildCommand": "node scripts/stamp-version.js",
+  "outputDirectory": "public",
+  "headers": [
+    {
+      "source": "/version.json",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store, max-age=0"
+        }
+      ]
+    }
+  ]
+}
