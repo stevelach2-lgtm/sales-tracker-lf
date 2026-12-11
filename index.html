@@ -7954,6 +7954,24 @@
       return '#1565c0';
     }
 
+    function customerLastName(fullName) {
+      const suffixes = { jr: true, sr: true, ii: true, iii: true };
+      const parts = String(fullName || '').trim().split(/\s+/).filter(Boolean);
+      for (let i = parts.length - 1; i >= 0; i--) {
+        const word = parts[i].replace(/[.,]+$/g, '');
+        if (!word || suffixes[word.toLowerCase()]) continue;
+        return word;
+      }
+      return '';
+    }
+
+    function jobWithLastName(jobNumber, fullName) {
+      const job = String(jobNumber || '').trim();
+      if (!job) return '';
+      const last = customerLastName(fullName);
+      return last ? job + ' · ' + last : job;
+    }
+
     function jobIsFunded(job) {
       return !!(job && (job.is_funded === true || job.is_funded === 'true'));
     }
@@ -8028,7 +8046,7 @@
 
       // Fetch all unpaid sold leads with install dates — exclude cancelled.
       // is_funded is optional until the additive migration is applied.
-      const commBaseCols = 'id,job_number,install_date,sales_date,commission_amount,commission_paid,sale_amount,is_cancelled,is_btd,pay_push_weeks,product,self_gen,lead_type';
+      const commBaseCols = 'id,job_number,customer_name,install_date,sales_date,commission_amount,commission_paid,sale_amount,is_cancelled,is_btd,pay_push_weeks,product,self_gen,lead_type';
       const commQuery = (cols) => sb
         .from('leads')
         .select(cols)
@@ -8131,7 +8149,7 @@
       <div style="display:grid;grid-template-columns:100px 1fr 90px 44px;padding:10px 12px;border-bottom:1px solid #F9FAFB;align-items:center" id="cr-${j.id}">
         <span style="font-size:13px;color:var(--muted);line-height:1.5">${fmtInstall(j.install_date)}${fmtSalesDate(j.sales_date) ? `<br><span style="font-size:10px;color:#9CA3AF">Sold ${fmtSalesDate(j.sales_date)}</span>` : ''}</span>
         <span>
-          <span onclick="openLeadEdit('${j.id}')" style="font-size:13px;font-weight:700;color:${fundedColor || 'var(--green-dark)'};text-decoration:underline;text-underline-offset:2px;cursor:pointer">${j.job_number || '<span style="color:var(--muted);font-weight:400;text-decoration:none">tap to edit</span>'}</span>
+          <span onclick="openLeadEdit('${j.id}')" style="font-size:13px;font-weight:700;color:${fundedColor || 'var(--green-dark)'};text-decoration:underline;text-underline-offset:2px;cursor:pointer">${jobWithLastName(j.job_number, j.customer_name) ? escHtml(jobWithLastName(j.job_number, j.customer_name)) : '<span style="color:var(--muted);font-weight:400;text-decoration:none">tap to edit</span>'}</span>
           ${dueBits.badge}
           ${fundedBadgeText(j) ? '<div class="funded-badge" data-funded="1" style="font-size:10px;font-weight:800;color:#1565c0;margin-top:2px">' + escHtml(fundedBadgeText(j)) + '</div>' : ''}
           <button type="button" data-mark-funded="1" onclick="toggleCommFunded('${j.id}', ${jobIsFunded(j) ? 'false' : 'true'})" style="margin-top:4px;background:${jobIsFunded(j) ? '#E3F2FD' : '#fff'};color:#1565c0;border:1.5px solid #90CAF9;border-radius:8px;padding:6px 8px;font-family:'Inter',sans-serif;font-size:11px;font-weight:800;cursor:pointer">${jobIsFunded(j) ? 'Unmark funded' : 'Mark funded'}</button>
@@ -8237,9 +8255,9 @@
         .neq('is_cancelled', true)
         .not('install_date', 'is', null)
         .order('install_date', { ascending: false });
-      let summaryRes = await summaryQuery('id,job_number,install_date,sale_amount,commission_amount,commission_paid,retail_percentage,commission_percentage,is_cancelled,self_gen,lead_type');
+      let summaryRes = await summaryQuery('id,job_number,customer_name,install_date,sale_amount,commission_amount,commission_paid,retail_percentage,commission_percentage,is_cancelled,self_gen,lead_type');
       if (summaryRes.error && /self_gen/i.test(summaryRes.error.message || '')) {
-        summaryRes = await summaryQuery('id,job_number,install_date,sale_amount,commission_amount,commission_paid,retail_percentage,commission_percentage,is_cancelled,lead_type');
+        summaryRes = await summaryQuery('id,job_number,customer_name,install_date,sale_amount,commission_amount,commission_paid,retail_percentage,commission_percentage,is_cancelled,lead_type');
       }
       const leads = summaryRes.data;
       const error = summaryRes.error;
@@ -8349,7 +8367,7 @@
             ${w.leads.map(j => `
             <div style="display:grid;grid-template-columns:88px 1fr 72px 80px;padding:9px 12px;border-top:1px solid #F3F4F6;align-items:center">
               <span style="font-size:12px;color:var(--muted)">${fmtInstall(j.install_date)}</span>
-              <span onclick="event.stopPropagation();openLeadEdit('${j.id}')" style="font-size:12px;font-weight:700;color:var(--green-dark);text-decoration:underline;text-underline-offset:2px;cursor:pointer">${j.job_number || '<span style="color:var(--muted);font-weight:400;text-decoration:none">tap to edit</span>'}</span>
+              <span onclick="event.stopPropagation();openLeadEdit('${j.id}')" style="font-size:12px;font-weight:700;color:var(--green-dark);text-decoration:underline;text-underline-offset:2px;cursor:pointer">${jobWithLastName(j.job_number, j.customer_name) ? escHtml(jobWithLastName(j.job_number, j.customer_name)) : '<span style="color:var(--muted);font-weight:400;text-decoration:none">tap to edit</span>'}</span>
               <span style="font-size:12px;font-weight:600;text-align:right;color:var(--text)">${j.sale_amount ? fmtMoney(j.sale_amount) : '—'}</span>
               <span style="font-size:12px;font-weight:700;text-align:right;color:var(--green-dark)">${fmtMoney(leadPaycheck(j).has ? leadPaycheck(j).pay : j.commission_amount)}${leadPaycheck(j).bonus > 0 ? `<div style="font-size:9px;font-weight:800;color:#166534">Self-gen 15% ${fmtMoney(leadPaycheck(j).bonus)}</div>` : ''}</span>
             </div>`).join('')}
