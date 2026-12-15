@@ -9,6 +9,12 @@ const v2 = require('../lib/v2-logic.js');
 
 const NWS_UA = 'LeafFilterSalesTracker/1.0 (https://sales-tracker-lf.vercel.app; conditions)';
 
+function safeLog(error) {
+  return String((error && error.message) || 'lookup failed')
+    .replace(/access_token=[^&\s]+/gi, 'access_token=redacted')
+    .slice(0, 240);
+}
+
 function finitePair(point) {
   if (!point) return null;
   const lat = Number(point.lat);
@@ -177,10 +183,12 @@ async function buildConditions(input, deps) {
   };
   if (!dest) {
     result.degraded = 'no_destination';
+    result.error = 'No destination';
     return result;
   }
 
   let alerts = [];
+  let weatherError = '';
   try {
     alerts = await nwsAlerts(fetchFn, dest.lat, dest.lng);
     const hourlyUrl = await nwsPoint(fetchFn, dest.lat, dest.lng, cache);
@@ -196,18 +204,23 @@ async function buildConditions(input, deps) {
         warnings: v2.warningsForPoint(point).map(function (item) { return item.label; }),
         shortForecast: point.shortForecast
       };
+    } else {
+      weatherError = 'No forecast for that time';
     }
   } catch (error) {
     result.degraded = result.degraded || 'weather_unavailable';
+    weatherError = safeLog(error);
   }
 
   let route = null;
+  let driveError = '';
   if (origin) {
     if (token) {
       try {
         route = await mapboxRoute(fetchFn, origin, dest, token);
       } catch (error) {
         result.degraded = 'traffic_unavailable';
+        driveError = safeLog(error);
       }
     }
     if (!route) {
@@ -216,10 +229,19 @@ async function buildConditions(input, deps) {
         if (route) result.degraded = token ? (result.degraded || 'traffic_unavailable') : 'no_traffic';
       } catch (error) {
         if (!result.degraded) result.degraded = token ? 'traffic_unavailable' : 'no_traffic';
+        driveError = driveError || safeLog(error);
       }
     }
   } else if (!token) {
     result.degraded = result.degraded || 'no_traffic';
+    driveError = 'No origin';
+  }
+
+  if (!result.weather || !route) {
+    const parts = [];
+    if (!result.weather) parts.push(weatherError || 'Weather lookup failed');
+    if (!route) parts.push(driveError || 'Drive lookup failed');
+    result.error = parts.filter(Boolean).join('; ');
   }
 
   if (route) {

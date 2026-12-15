@@ -68,6 +68,7 @@ test('conditions filters wind, pads rain, and skips Mapbox when the token is mis
   assert.equal(result.weather.warnings.some(label => /flood/i.test(label)), true);
   assert.equal(result.weather.warnings.some(label => /wind/i.test(label)), false);
   assert.equal(result.leaveAt != null, true);
+  assert.equal(result.error, undefined);
 });
 
 test('conditions uses Mapbox driving-traffic when the token is set', async () => {
@@ -110,7 +111,79 @@ test('conditions uses Mapbox driving-traffic when the token is set', async () =>
   assert.equal(result.drive.traffic, true);
   assert.equal(result.drive.minutes, 20);
   assert.equal(result.padMinutes, 0);
+  assert.equal(result.error, undefined);
   assert.equal(calls.some(url => url.includes('project-osrm.org')), false);
+});
+
+test('geocode uses Mapbox when Census and Nominatim miss', async () => {
+  const { geocodeAddress } = await import('../api/geocode.mjs');
+  const calls = [];
+  const result = await geocodeAddress('1 Main St, Trenton, NJ', {
+    censusLookup: async () => { calls.push('census'); return null; },
+    nominatimLookup: async () => { calls.push('nominatim'); return null; },
+    mapboxLookup: async (address, token) => {
+      calls.push('mapbox');
+      assert.equal(token, 'mapbox-test');
+      assert.equal(address.includes('access_token'), false);
+      return { lat: 40.22, lng: -74.76, matched: address };
+    },
+    mapboxToken: 'mapbox-test'
+  });
+  assert.equal(result.lat, 40.22);
+  assert.equal(result.lng, -74.76);
+  assert.deepEqual(calls, ['census', 'nominatim', 'mapbox']);
+});
+
+test('geocode skips Mapbox when Census matches', async () => {
+  const { geocodeAddress } = await import('../api/geocode.mjs');
+  const calls = [];
+  const result = await geocodeAddress('1 Main St', {
+    censusLookup: async () => {
+      calls.push('census');
+      return { lat: 39.1, lng: -74.2, matched: '1 Main St' };
+    },
+    nominatimLookup: async () => { calls.push('nominatim'); return null; },
+    mapboxLookup: async () => { calls.push('mapbox'); return null; },
+    mapboxToken: 'mapbox-test'
+  });
+  assert.equal(result.lat, 39.1);
+  assert.deepEqual(calls, ['census']);
+});
+
+test('geocode logs a Mapbox failure without the token', async () => {
+  const { geocodeAddress } = await import('../api/geocode.mjs');
+  const logs = [];
+  const original = console.error;
+  console.error = (...args) => { logs.push(args.map(String).join(' ')); };
+  try {
+    const result = await geocodeAddress('1 Main St', {
+      censusLookup: async () => null,
+      nominatimLookup: async () => null,
+      mapboxLookup: async () => { throw new Error('HTTP 401 access_token=super-secret-value'); },
+      mapboxToken: 'super-secret-value'
+    });
+    assert.equal(result.lat, null);
+    assert.equal(logs.join('\n').includes('super-secret-value'), false);
+    assert.match(logs.join('\n'), /access_token=redacted/);
+  } finally {
+    console.error = original;
+  }
+});
+
+test('conditions reports the failure and strips a Mapbox token', async () => {
+  const { buildConditions } = await import('../api/conditions-core.mjs');
+  const result = await buildConditions({
+    appointmentAt: '2026-11-12T16:00:00.000Z',
+    origin: { lat: 39.9, lng: -74.8 },
+    dest: { lat: 39.95, lng: -74.9 }
+  }, {
+    mapboxToken: 'super-secret-value',
+    fetch: async () => { throw new Error('boom access_token=super-secret-value'); }
+  });
+  assert.equal(result.weather, null);
+  assert.equal(result.drive, null);
+  assert.match(result.error, /boom/);
+  assert.equal(String(result.error).includes('super-secret-value'), false);
 });
 
 test('mockup upload rejects a missing secret and a ready image without bytes', async () => {
