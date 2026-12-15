@@ -19,8 +19,13 @@ async function handlePost(request) {
   }
   try {
     const result = await buildConditions(body, { mapboxToken: process.env.MAPBOX_TOKEN || '' });
+    if (result && result.error) console.error('conditions failed', result.degraded || '', result.error);
     return json(200, result);
   } catch (error) {
+    const message = String((error && error.message) || 'conditions failed')
+      .replace(/access_token=[^&\s]+/gi, 'access_token=redacted')
+      .slice(0, 240);
+    console.error('conditions failed', message);
     return json(200, {
       weather: null,
       drive: null,
@@ -30,7 +35,8 @@ async function handlePost(request) {
       padReason: '',
       leaveAt: null,
       updatedAt: new Date().toISOString(),
-      degraded: 'unavailable'
+      degraded: 'unavailable',
+      error: message
     });
   }
 }

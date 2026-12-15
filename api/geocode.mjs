@@ -2,19 +2,21 @@
 // Login required (Authorization: Bearer <supabase access token>).
 // Census geocoder has no CORS headers, so the browser cannot call it.
 // This function calls Census server-side, retries a cleaned address when
-// Census has no match, then falls back to Nominatim with an identifying
-// User-Agent. Response: { lat, lng, matched } where matched is the
-// matched address string, or null when nothing matched.
+// Census has no match, then Nominatim, then Mapbox when MAPBOX_TOKEN is set.
+// Response: { lat, lng, matched } where matched is the matched address
+// string, or null when nothing matched. Failures are not cached.
 
 import { requireUser, json as authJson } from './_auth.mjs';
 
 const CENSUS_URL = 'https://geocoding.geo.census.gov/geocoder/locations/onelineaddress';
 const NOMINATIM_URL = 'https://nominatim.openstreetmap.org/search';
+const MAPBOX_GEOCODE_URL = 'https://api.mapbox.com/search/geocode/v6/forward';
 const USER_AGENT = 'LeafFilterSalesTracker/1.0 (https://sales-tracker-lf.vercel.app; mileage geocoding)';
 const DEFAULT_REFERER = 'https://sales-tracker-lf.vercel.app/';
 const MAX_ADDRESS_LENGTH = 500;
 const CENSUS_TIMEOUT_MS = 4500;
 const NOMINATIM_TIMEOUT_MS = 4000;
+const MAPBOX_TIMEOUT_MS = 4000;
 const NOMINATIM_GAP_MS = 1100;
 
 const STATE_AFTER = 'AL|AK|AZ|AR|CA|CO|CT|DC|DE|FL|GA|HI|IA|ID|IL|IN|KS|KY|LA|MA|MD|ME|MI|MN|MO|MS|MT|NC|ND|NE|NH|NJ|NM|NV|NY|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VA|VT|WA|WI|WV|WY|Pennsylvania|New Jersey|New York|Delaware|Maryland|Ohio';
@@ -132,12 +134,38 @@ function sleep(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
+function publicError(error) {
+  return String((error && error.message) || 'geocode failed')
+    .replace(/access_token=[^&\s]+/gi, 'access_token=redacted')
+    .slice(0, 240);
+}
+
+async function mapboxLookup(address, token) {
+  if (!token) return null;
+  const url = MAPBOX_GEOCODE_URL + '?' + new URLSearchParams({
+    q: address,
+    access_token: token,
+    limit: '1',
+    country: 'us'
+  }).toString();
+  const json = await readJson(url, null, MAPBOX_TIMEOUT_MS);
+  const feature = json && Array.isArray(json.features) ? json.features[0] : null;
+  const coords = feature && feature.geometry && feature.geometry.coordinates;
+  if (!coords || coords.length < 2) return null;
+  const props = feature.properties || {};
+  return asCoords(coords[1], coords[0], props.full_address || props.name || address);
+}
+
 async function geocodeAddress(address, options) {
   const variants = addressVariants(address);
   if (!variants.length) return emptyResult();
   const census = (options && options.censusLookup) || censusLookup;
   const nominatim = (options && options.nominatimLookup) || nominatimLookup;
+  const mapbox = (options && options.mapboxLookup) || mapboxLookup;
   const referer = (options && options.referer) || DEFAULT_REFERER;
+  const token = options && Object.prototype.hasOwnProperty.call(options, 'mapboxToken')
+    ? options.mapboxToken
+    : (process.env.MAPBOX_TOKEN || '');
   let censusUp = true;
 
   for (let i = 0; i < variants.length; i++) {
@@ -164,6 +192,18 @@ async function geocodeAddress(address, options) {
       if (hit) return hit;
     } catch (error) {
       break;
+    }
+  }
+
+  if (token) {
+    for (let i = 0; i < nominatimQueries.length; i++) {
+      try {
+        const hit = await mapbox(nominatimQueries[i], token);
+        if (hit) return hit;
+      } catch (error) {
+        console.error('geocode mapbox', publicError(error));
+        break;
+      }
     }
   }
   return emptyResult();
@@ -198,11 +238,22 @@ async function handleGet(request, deps) {
   if (!address || address.length > MAX_ADDRESS_LENGTH) {
     return jsonResponse(400, emptyResult(), 'no-store');
   }
+  const mapboxToken = deps && Object.prototype.hasOwnProperty.call(deps, 'mapboxToken')
+    ? deps.mapboxToken
+    : (process.env.MAPBOX_TOKEN || '');
   try {
-    const result = await geocodeAddress(address, { referer: requestReferer(request) });
+    const result = await geocodeAddress(address, {
+      referer: requestReferer(request),
+      mapboxToken: mapboxToken,
+      censusLookup: deps && deps.censusLookup,
+      nominatimLookup: deps && deps.nominatimLookup,
+      mapboxLookup: deps && deps.mapboxLookup
+    });
+    if (result.lat == null || result.lng == null) console.error('geocode miss');
     const cache = result.matched ? 'private, max-age=86400' : 'private, no-store';
     return jsonResponse(200, result, cache);
   } catch (error) {
+    console.error('geocode failed', publicError(error));
     return jsonResponse(200, emptyResult(), 'no-store');
   }
 }
