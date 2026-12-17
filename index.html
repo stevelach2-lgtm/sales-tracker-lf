@@ -1565,6 +1565,17 @@
       margin-bottom: 2px
     }
 
+    .hcard-name {
+      margin-top: 3px;
+      font-size: 16px;
+      font-weight: 800;
+      line-height: 1.25;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis
+    }
+
     .hbadge {
       font-size: 10px;
       font-weight: 700;
@@ -7181,6 +7192,7 @@
         const installComplete = sold && !l.is_cancelled && !!l.install_date && l.install_date <= todayStr;
         const custPhone = (l.customer_phone || l.followup_phone || '').replace(/\D/g, '');
         const custName = l.customer_name || l.followup_name || '';
+        const displayName = String(l.customer_name || '').trim() || String(l.followup_name || '').trim();
         const textsOff = leadSmsSuppressed(l, dntPhones) || fuNameSuppressed(l, dntNames);
         const skipFollowupText = textsOff || (!sold && !!fuNoTextReason(l.not_sold_reasons?.label || ''));
         // Top-right: show sales_date
@@ -7228,8 +7240,10 @@
           </span>
           <span class="hcard-time">${displayDate}</span>
         </div>
+        ${displayName ? `<div class="hcard-name" title="${escHtml(displayName)}">${escHtml(displayName)}</div>` : ''}
         <div class="hcard-main ${sold ? 'g' : ''}">${main}</div>
         ${tags.length ? '<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:3px">' + tags.join('') + '</div>' : ''}
+        ${selfGenJobTextButton(l)}${selfGenJobTextNoteHtml(l)}
         ${sold && l.retail_percentage ? `<div style="font-size:11px;color:var(--text);margin-top:4px">Retail: <strong>${parseFloat(l.retail_percentage).toFixed(1)}%</strong> &nbsp; Comm: <strong>${parseFloat(l.commission_percentage || 0).toFixed(1)}%</strong></div>` : ''}
         ${l.customer_address ? `<div class="hcard-note">${mapsDirLink(l.customer_address)}</div>` : ''}
         ${l.followup_date && !skipFollowupText ? `<div style="font-size:9px;font-weight:700;background:#D1FAE5;color:#065F46;border-radius:4px;padding:1px 6px;display:inline-block;margin-top:3px">📞 Follow-up: ${new Date(l.followup_date + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</div>` : ''}
@@ -7406,7 +7420,7 @@
 
     // Unknown footage/quote_items (and other optional columns) are dropped and the write is retried.
     async function writeLeadTolerant(writeFn, payload, extraCols) {
-      const optional = ['footage', 'quote_items', 'par_price', 'retail_price', 'followup_status', 'followup_stopped_reason', 'drove_there', 'self_gen', 'is_funded', 'funded_at'].concat(extraCols || []);
+        const optional = ['footage', 'quote_items', 'par_price', 'retail_price', 'followup_status', 'followup_stopped_reason', 'drove_there', 'self_gen', 'is_funded', 'funded_at', 'selfgen_jobno_texted_at'].concat(extraCols || []);
       let row = Object.assign({}, payload);
       let result = await writeFn(row);
       for (let n = 0; result && result.error && n < optional.length; n++) {
@@ -8084,7 +8098,7 @@
 
       // Fetch all unpaid sold leads with install dates — exclude cancelled.
       // is_funded is optional until the additive migration is applied.
-      const commBaseCols = 'id,job_number,customer_name,install_date,sales_date,commission_amount,commission_paid,sale_amount,is_cancelled,is_btd,pay_push_weeks,product,self_gen,lead_type';
+      const commBaseCols = 'id,status,job_number,customer_name,install_date,sales_date,commission_amount,commission_paid,sale_amount,is_cancelled,is_btd,pay_push_weeks,product,self_gen,lead_type';
       const commQuery = (cols) => sb
         .from('leads')
         .select(cols)
@@ -8093,9 +8107,9 @@
         .not('install_date', 'is', null)
         .eq('commission_paid', false)
         .order('install_date', { ascending: true });
-      let commCols = commBaseCols + ',is_funded,funded_at';
+      let commCols = commBaseCols + ',is_funded,funded_at,selfgen_jobno_texted_at';
       let commRes = await commQuery(commCols);
-      const commOptional = ['funded_at', 'is_funded', 'self_gen', 'lead_type'];
+      const commOptional = ['selfgen_jobno_texted_at', 'funded_at', 'is_funded', 'self_gen', 'lead_type'];
       for (let n = 0; commRes && commRes.error && n < commOptional.length; n++) {
         const msg = String(commRes.error.message || '').toLowerCase();
         const hit = commOptional.find(col => commCols.split(',').includes(col) && msg.includes(col));
@@ -8121,7 +8135,28 @@
       if (commView === 'missing') visible = due.filter(l => missingIds.has(l.id));
       else if (commView === 'duplicate') visible = due.filter(l => dupes.has(l.id));
       else if (commView === 'attention') visible = due.filter(l => attentionIds.has(l.id));
-      if (!visible.length) {
+      let waitingJobs = [];
+      if (commView === 'all' && commCols.split(',').includes('self_gen')) {
+        try {
+          const waitQuery = (cols) => sb.from('leads').select(cols)
+            .eq('status', 'sold')
+            .eq('self_gen', true)
+            .is('install_date', null)
+            .neq('is_cancelled', true)
+            .eq('commission_paid', false)
+            .order('sales_date', { ascending: false });
+          let waitCols = commCols;
+          let waitRes = await waitQuery(waitCols);
+          if (waitRes && waitRes.error && /selfgen_jobno_texted_at/i.test(waitRes.error.message || '')) {
+            waitCols = waitCols.split(',').filter(col => col !== 'selfgen_jobno_texted_at').join(',');
+            waitRes = await waitQuery(waitCols);
+          }
+          if (waitRes && !waitRes.error) waitingJobs = waitRes.data || [];
+        } catch (e) {
+          waitingJobs = [];
+        }
+      }
+      if (!visible.length && !waitingJobs.length) {
         el.innerHTML = '<div class="empty"><div class="ei">💰</div><p>' + (due.length ? 'Nothing in this filter.' : 'No jobs with install dates yet.<br>Add install dates when logging or editing a sale.') + '</p></div>';
         return;
       }
@@ -8154,7 +8189,7 @@
         const w = weeks[key];
         const weekPay = commDueWeekPay(w.jobs);
         const totalComm = weekPay.pay;
-        const unpaid = w.jobs.reduce((s, j) => s + (j.commission_paid ? 0 : (leadPaycheck(j).has ? leadPaycheck(j).pay : 0)), 0);
+        const unpaid = w.jobs.reduce((s, j) => s + (j.commission_paid ? 0 : (commDuePaycheck(j).has ? commDuePaycheck(j).pay : 0)), 0);
         const remaining = Math.max(0, savedGoal - totalComm);
 
         // Pay date = the Friday following this Sun–Sat pay period's ending Saturday
@@ -8183,19 +8218,21 @@
         <span>INSTALL / SALE DATE</span><span>JOB #</span><span style="text-align:right">COMMISSION</span><span style="text-align:center">PAID</span>
       </div>
       <!-- Jobs -->
-      ${w.jobs.map(j => { const pushWeeks = j.pay_push_weeks || 0; const fundedColor = commFundedTextColor(j); const dueBits = selfGenDueBits(j); const duePay = dueBits.fig.has ? dueBits.fig.pay : j.commission_amount; return `
+      ${w.jobs.map(j => { const pushWeeks = j.pay_push_weeks || 0; const fundedColor = commFundedTextColor(j); const dueBits = selfGenDueBits(j, todayEtKey()); const duePay = dueBits.fig.has ? dueBits.fig.pay : j.commission_amount; return `
       <div style="display:grid;grid-template-columns:100px 1fr 90px 44px;padding:10px 12px;border-bottom:1px solid #F9FAFB;align-items:center" id="cr-${j.id}">
         <span style="font-size:13px;color:var(--muted);line-height:1.5">${fmtInstall(j.install_date)}${fmtSalesDate(j.sales_date) ? `<br><span style="font-size:10px;color:#9CA3AF">Sold ${fmtSalesDate(j.sales_date)}</span>` : ''}</span>
         <span>
           <span onclick="openLeadEdit('${j.id}')" style="font-size:13px;font-weight:700;color:${fundedColor || 'var(--green-dark)'};text-decoration:underline;text-underline-offset:2px;cursor:pointer">${jobWithLastName(j.job_number, j.customer_name) ? escHtml(jobWithLastName(j.job_number, j.customer_name)) : '<span style="color:var(--muted);font-weight:400;text-decoration:none">tap to edit</span>'}</span>
           ${dueBits.badge}
+          ${dueBits.control}
+          ${dueBits.bonus}
           ${fundedBadgeText(j) ? '<div class="funded-badge" data-funded="1" style="font-size:10px;font-weight:800;color:#1565c0;margin-top:2px">' + escHtml(fundedBadgeText(j)) + '</div>' : ''}
           <button type="button" data-mark-funded="1" onclick="toggleCommFunded('${j.id}', ${jobIsFunded(j) ? 'false' : 'true'})" style="margin-top:4px;background:${jobIsFunded(j) ? '#E3F2FD' : '#fff'};color:#1565c0;border:1.5px solid #90CAF9;border-radius:8px;padding:6px 8px;font-family:'Inter',sans-serif;font-size:11px;font-weight:800;cursor:pointer">${jobIsFunded(j) ? 'Unmark funded' : 'Mark funded'}</button>
           ${pushWeeks > 0
             ? `<div style="font-size:9px;font-weight:700;color:#9333EA;margin-top:2px">⏭️ Pushed +${pushWeeks} cycle${pushWeeks > 1 ? 's' : ''} &nbsp;<span onclick="pushCommCycle('${j.id}',${pushWeeks},'${j.install_date}')" style="text-decoration:underline;cursor:pointer;color:#9333EA;font-weight:700">push again</span> &nbsp;<span onclick="resetCommPush('${j.id}')" style="text-decoration:underline;cursor:pointer;color:var(--muted);font-weight:600">undo</span></div>`
             : `<div style="margin-top:2px"><span onclick="pushCommCycle('${j.id}',${pushWeeks},'${j.install_date}')" style="font-size:9px;font-weight:700;color:#9333EA;text-decoration:underline;cursor:pointer">⏭️ Push to next cycle</span></div>`}
         </span>
-        <span style="font-size:13px;font-weight:700;text-align:right;color:${fundedColor || (j.commission_amount != null && j.commission_amount !== '' ? 'var(--text)' : 'var(--muted)')}">${fmtMoney(duePay)}${dueBits.bonus}${missingIds.has(j.id) ? '<div style="font-size:10px;font-weight:800;color:#B91C1C">Missing</div>' : ''}${dupes.has(j.id) ? '<div style="font-size:10px;font-weight:800;color:#92400E">Duplicate job #</div>' : ''}</span>
+        <span style="font-size:13px;font-weight:700;text-align:right;color:${fundedColor || (j.commission_amount != null && j.commission_amount !== '' ? 'var(--text)' : 'var(--muted)')}">${fmtMoney(duePay)}${missingIds.has(j.id) ? '<div style="font-size:10px;font-weight:800;color:#B91C1C">Missing</div>' : ''}${dupes.has(j.id) ? '<div style="font-size:10px;font-weight:800;color:#92400E">Duplicate job #</div>' : ''}</span>
         <div style="display:flex;justify-content:center">
           <div onclick="toggleCommPaid('${j.id}',${!j.commission_paid}, ${j.commission_amount == null ? 'null' : Number(j.commission_amount)})" style="width:44px;height:44px;border-radius:10px;border:2px solid ${j.commission_paid ? 'var(--green)' : 'var(--border)'};background:${j.commission_paid ? 'var(--green)' : '#fff'};cursor:pointer;display:flex;align-items:center;justify-content:center;transition:.15s;flex-shrink:0">
             ${j.commission_paid ? '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>' : ''}
@@ -8205,12 +8242,12 @@
       <!-- Footer -->
       <div style="display:grid;grid-template-columns:1fr auto;padding:10px 12px;background:#F0FDF4;border-top:1.5px solid var(--green-light)">
         <span style="font-size:12px;font-weight:700;color:var(--green-dark)">Total jobs scheduled: ${w.jobs.length}</span>
-        <span style="font-size:12px;font-weight:800;color:var(--green-dark)">Total: ${fmtMoney(totalComm)}${weekPay.bonus > 0 ? ` <span style="font-weight:700;color:#166534">(includes ${fmtMoney(weekPay.bonus)} self-gen)</span>` : ''}${unpaid > 0 ? ` <span style="font-weight:500;color:var(--muted)">(${fmtMoney(unpaid)} unpaid)</span>` : ''}</span>
+        <span style="font-size:12px;font-weight:800;color:var(--green-dark);text-align:right">Total: ${fmtMoney(totalComm)}${weekPay.bonus > 0 ? ` <span style="font-weight:700;color:#166534">(includes ${fmtMoney(weekPay.bonus)} self-gen)</span>` : ''}${unpaid > 0 ? ` <span style="font-weight:500;color:var(--muted)">(${fmtMoney(unpaid)} unpaid)</span>` : ''}${weekPay.pending > 0 ? `<div style="font-weight:800;color:#92400E">Self-gen pending ${fmtMoney(weekPay.pending)}</div>` : ''}</span>
       </div>
     </div>`;
       });
 
-      el.innerHTML = html;
+      el.innerHTML = commDueWaitingHtml(waitingJobs, todayEtKey()) + html;
     }
 
     async function toggleCommFunded(id, funded) {
@@ -8226,6 +8263,24 @@
       if (saved.error) { toast('Could not update funded', 'err'); return; }
       toast(funded ? 'Marked funded' : 'Funded removed', 'ok');
       loadComm();
+    }
+
+    async function toggleSelfGenJobTexted(id, texted) {
+      const at = texted ? new Date().toISOString() : null;
+      const saved = await sb.from('leads').update({ selfgen_jobno_texted_at: at }).eq('id', id);
+      if (saved.error && /selfgen_jobno_texted_at/i.test(saved.error.message || '')) {
+        toast('Job # texted is not in the database yet', 'err');
+        return;
+      }
+      if (saved.error) { toast('Could not update job #', 'err'); return; }
+      [window._histLeadsRaw, window._currentHistLeads].forEach(list => {
+        const row = (list || []).find(lead => lead && lead.id === id);
+        if (row) row.selfgen_jobno_texted_at = at;
+      });
+      if (window._currentHistLeads && document.getElementById('histList')) renderHist(window._currentHistLeads);
+      const comm = document.getElementById('p-comm');
+      if (comm && comm.classList.contains('active')) loadComm();
+      toast(texted ? 'Job # marked texted' : 'Job # text cleared', 'ok');
     }
 
     async function toggleCommPaid(id, newVal, amount) {
@@ -8293,7 +8348,10 @@
         .neq('is_cancelled', true)
         .not('install_date', 'is', null)
         .order('install_date', { ascending: false });
-      let summaryRes = await summaryQuery('id,job_number,customer_name,install_date,sale_amount,commission_amount,commission_paid,retail_percentage,commission_percentage,is_cancelled,self_gen,lead_type');
+      let summaryRes = await summaryQuery('id,status,job_number,customer_name,install_date,sale_amount,commission_amount,commission_paid,retail_percentage,commission_percentage,is_cancelled,self_gen,lead_type,selfgen_jobno_texted_at');
+      if (summaryRes.error && /selfgen_jobno_texted_at/i.test(summaryRes.error.message || '')) {
+        summaryRes = await summaryQuery('id,status,job_number,customer_name,install_date,sale_amount,commission_amount,commission_paid,retail_percentage,commission_percentage,is_cancelled,self_gen,lead_type');
+      }
       if (summaryRes.error && /self_gen/i.test(summaryRes.error.message || '')) {
         summaryRes = await summaryQuery('id,job_number,customer_name,install_date,sale_amount,commission_amount,commission_paid,retail_percentage,commission_percentage,is_cancelled,lead_type');
       }
@@ -8315,7 +8373,10 @@
       };
 
       // Totals
-      const payOf = (l) => leadPaycheck(l).has ? leadPaycheck(l).pay : (parseFloat(l.commission_amount) || 0);
+      const payOf = (l) => {
+        const fig = l && l.commission_paid ? leadPaycheck(l) : commDuePaycheck(l);
+        return fig.has ? fig.pay : (parseFloat(l.commission_amount) || 0);
+      };
       const totalPaid = leads.filter(l => l.commission_paid).reduce((s, l) => s + payOf(l), 0);
       const totalDue  = leads.filter(l => !l.commission_paid).reduce((s, l) => s + payOf(l), 0);
       const avgPerDeal = leads.length ? (totalPaid + totalDue) / leads.length : 0;
@@ -8992,38 +9053,154 @@
       return regular < 0 ? amount : regular;
     }
 
+    function selfGenJobTexted(lead) {
+      const raw = lead && lead.selfgen_jobno_texted_at;
+      return raw != null && String(raw).trim() !== '';
+    }
+
+    // Rows loaded before the column exists have no key. Those keep the old
+    // paycheck, so a missing migration does not drop bonuses that were already due.
+    function selfGenJobTextTracked(lead) {
+      if (!lead || !Object.prototype.hasOwnProperty.call(lead, 'selfgen_jobno_texted_at')) return false;
+      if (!isSelfGenLead(lead)) return false;
+      if (lead.status && lead.status !== 'sold') return false;
+      if (lead.is_cancelled === true || lead.is_cancelled === 'true') return false;
+      return true;
+    }
+
+    function selfGenBonusReleased(lead) {
+      if (!selfGenJobTextTracked(lead)) return true;
+      return selfGenJobTexted(lead) && String(lead.install_date || '').trim() !== '';
+    }
+
+    function selfGenTodayKey(today) {
+      if (typeof today === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(today)) return today;
+      if (today instanceof Date && !isNaN(today.getTime())) {
+        return new Intl.DateTimeFormat('en-CA', { timeZone: ET_TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(today);
+      }
+      return todayEtKey();
+    }
+
+    // The Friday after the install date. An install that lands on Friday
+    // waits until the following Friday.
+    function selfGenJobTextFriday(installDate) {
+      const raw = String(installDate || '').slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return '';
+      const day = new Date(raw + 'T12:00:00').getDay();
+      const add = day === 5 ? 7 : (5 - day + 7) % 7;
+      return addDaysToDateStr(raw, add);
+    }
+
+    function selfGenJobTextLabel(installDate) {
+      const fri = selfGenJobTextFriday(installDate);
+      if (!fri) return 'Text job # after install';
+      const d = new Date(fri + 'T12:00:00');
+      const month = d.toLocaleDateString('en-US', { month: 'short' });
+      return 'Text job # Fri ' + month + ' ' + d.getDate();
+    }
+
+    function selfGenJobTextOverdue(lead, today) {
+      if (!selfGenJobTextTracked(lead) || selfGenJobTexted(lead)) return false;
+      const fri = selfGenJobTextFriday(lead.install_date);
+      if (!fri) return false;
+      return selfGenTodayKey(today) > fri;
+    }
+
+    function commDuePaycheck(lead) {
+      const fig = leadPaycheck(lead);
+      const pending = fig.has && fig.bonus > 0 && !selfGenBonusReleased(lead) ? fig.bonus : 0;
+      if (!pending) return { has: fig.has, regular: fig.regular, bonus: fig.bonus, pendingBonus: 0, pay: fig.pay };
+      return {
+        has: true,
+        regular: fig.regular,
+        bonus: 0,
+        pendingBonus: pending,
+        pay: Math.round(fig.regular * 100) / 100
+      };
+    }
+
     function commDueWeekPay(jobs) {
       let pay = 0;
       let bonus = 0;
+      let pending = 0;
       (jobs || []).forEach(job => {
-        const fig = leadPaycheck(job);
+        const fig = commDuePaycheck(job);
         if (!fig.has) return;
         pay += fig.pay;
         bonus += fig.bonus;
+        pending += fig.pendingBonus || 0;
       });
-      return { pay: Math.round(pay * 100) / 100, bonus: Math.round(bonus * 100) / 100 };
+      return {
+        pay: Math.round(pay * 100) / 100,
+        bonus: Math.round(bonus * 100) / 100,
+        pending: Math.round(pending * 100) / 100
+      };
     }
 
     function selfGenMoney(n) {
       return '$' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     }
 
-    function selfGenDueBits(job) {
-      const fig = leadPaycheck(job);
+    function selfGenJobTextButton(lead) {
+      if (!selfGenJobTextTracked(lead)) return '';
+      const texted = selfGenJobTexted(lead);
+      const id = String(lead.id || '').replace(/\\/g, '\\\\').replace(/'/g, '\\\'');
+      return '<button type="button" data-no-card-toggle data-job-texted="' + (texted ? '1' : '0') + '" aria-pressed="' + (texted ? 'true' : 'false') + '" onclick="event.stopPropagation(); toggleSelfGenJobTexted(\'' + id + '\',' + (texted ? 'false' : 'true') + ')" style="display:inline-flex;align-items:center;gap:6px;margin-top:4px;background:' + (texted ? '#DCFCE7' : '#fff') + ';color:#166534;border:1.5px solid ' + (texted ? '#86EFAC' : '#BBF7D0') + ';border-radius:8px;padding:6px 8px;font-family:\'Inter\',sans-serif;font-size:11px;font-weight:800;cursor:pointer">'
+        + (texted ? '☑' : '☐') + ' Job # texted</button>';
+    }
+
+    function selfGenJobTextNoteHtml(lead, today) {
+      if (!selfGenJobTextTracked(lead) || selfGenJobTexted(lead)) return '';
+      const fig = commDuePaycheck(lead);
+      if (!(fig.pendingBonus > 0)) return '';
+      const overdue = selfGenJobTextOverdue(lead, today);
+      const text = selfGenJobTextLabel(lead.install_date) + (overdue ? ' · Overdue' : '');
+      const color = overdue ? '#B91C1C' : '#92400E';
+      return '<div data-self-gen-text="' + (overdue ? 'overdue' : 'due') + '" style="font-size:10px;font-weight:800;color:' + color + ';margin-top:2px;line-height:1.3">' + escHtml(text) + '</div>';
+    }
+
+    function selfGenDueBits(job, today) {
+      const full = leadPaycheck(job);
+      const fig = commDuePaycheck(job);
       const badge = isSelfGenLead(job)
         ? '<div class="self-gen-badge" style="font-size:9px;font-weight:800;background:#DCFCE7;color:#166534;border-radius:4px;padding:1px 5px;margin-top:2px;display:inline-block">Self-gen</div>'
         : '';
-      const bonus = fig.bonus > 0
-        ? '<div data-self-gen-bonus="1" style="font-size:10px;font-weight:800;color:#166534;line-height:1.3">15% bonus ' + selfGenMoney(fig.bonus) + '</div>'
-        : '';
-      return { fig: fig, badge: badge, bonus: bonus };
+      let bonus = '';
+      if (fig.pendingBonus > 0) {
+        bonus = '<div data-self-gen-bonus="pending" style="font-size:10px;font-weight:800;color:#92400E;line-height:1.3">15% bonus ' + selfGenMoney(fig.pendingBonus) + ' pending</div>'
+          + selfGenJobTextNoteHtml(job, today);
+      } else if (full.bonus > 0) {
+        bonus = '<div data-self-gen-bonus="1" style="font-size:10px;font-weight:800;color:#166534;line-height:1.3">15% bonus ' + selfGenMoney(full.bonus) + '</div>';
+      }
+      return { fig: fig, badge: badge, bonus: bonus, control: selfGenJobTextButton(job) };
     }
 
-    function commDueWeeksHtml(jobs) {
+    function commDueWeeksHtml(jobs, _goal, today) {
       const week = commDueWeekPay(jobs);
-      const bits = (jobs || []).map(selfGenDueBits);
-      return bits.map(bit => bit.badge + bit.bonus).join('')
+      const bits = (jobs || []).map(job => selfGenDueBits(job, today));
+      return bits.map(bit => bit.badge + bit.control + bit.bonus).join('')
         + '<div>Total: ' + selfGenMoney(week.pay) + '</div>';
+    }
+
+    function commDueWaitingHtml(jobs, today) {
+      const rows = jobs || [];
+      if (!rows.length) return '';
+      return '<div data-self-gen-waiting="1" style="background:#FFFBEB;border:1.5px solid #FDE68A;border-radius:14px;margin-bottom:14px;overflow:hidden">'
+        + '<div style="padding:10px 14px;font-size:12px;font-weight:800;color:#92400E">No install date</div>'
+        + rows.map(job => {
+          const bits = selfGenDueBits(job, today);
+          const fig = leadPaycheck(job);
+          const regular = fig.has ? selfGenMoney(fig.regular) : '—';
+          const who = jobWithLastName(job.job_number, job.customer_name);
+          return '<div style="padding:10px 14px;border-top:1px solid #FDE68A">'
+            + '<div style="font-size:13px;font-weight:700;color:var(--green-dark)">' + (who ? escHtml(who) : 'No job #') + '</div>'
+            + bits.badge
+            + bits.control
+            + bits.bonus
+            + '<div style="font-size:11px;font-weight:700;color:var(--text);margin-top:2px">Commission ' + regular + '</div>'
+            + '</div>';
+        }).join('')
+        + '</div>';
     }
 
     function selfGenChosen(which) {
