@@ -2238,8 +2238,26 @@
     .today-product { font-size: 11px; font-weight: 800; border-radius: 999px; padding: 2px 8px; }
     .today-product.lf { color: #166534; background: #F0FDF4; border: 1px solid #86EFAC; }
     .today-product.ltg { color: #1E3A8A; background: #EFF6FF; border: 1px solid #BFDBFE; }
-    .today-addr { font-size: 13px; color: var(--muted); line-height: 1.35; margin-top: 2px; }
+    .today-addr { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 13px; color: var(--muted); line-height: 1.35; margin-top: 2px; }
+    .today-addr-text { min-width: 0; flex: 1 1 8em; }
     .today-addr .maps-link { white-space: normal; }
+    a.zillow-link {
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 40px;
+      padding: 8px 12px;
+      border-radius: 999px;
+      border: 1.5px solid #1D4ED8;
+      background: #fff;
+      color: #1D4ED8;
+      font-size: 13px;
+      font-weight: 800;
+      line-height: 1;
+      text-decoration: none;
+      cursor: pointer
+    }
     .today-leg, .today-leave { font-size: 13px; font-weight: 700; color: var(--text); line-height: 1.35; margin-top: 2px; }
     .today-weather { font-size: 14px; font-weight: 800; margin-top: 4px; }
     .today-retry { display: block; width: 100%; margin-top: 4px; padding: 6px 8px; border-radius: 8px; border: 1.5px solid #FCD34D; background: #FFFBEB; color: #92400E; font-weight: 800; font-size: 13px; line-height: 1.35; text-align: left; font-family: inherit; cursor: pointer; }
@@ -9825,6 +9843,36 @@
       return '<a class="maps-link" href="' + href + '" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">' + pin + escHtml(addr) + '</a>';
     }
 
+    // Zillow resolves /homes/<slug>_rb/ to the property when the slug matches one home.
+    // Spaces, commas, and other punctuation become single dashes, then the slug is encoded.
+    function zillowHref(address) {
+      const raw = String(address || '').trim();
+      if (!raw) return '';
+      const slug = raw
+        .normalize('NFKD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/#/g, ' ')
+        .replace(/['’.]/g, '')
+        .replace(/&/g, ' and ')
+        .replace(/[,]+/g, ' ')
+        .replace(/[^A-Za-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '');
+      if (!slug) return '';
+      return 'https://www.zillow.com/homes/' + encodeURIComponent(slug) + '_rb/';
+    }
+
+    function zillowLink(address) {
+      const href = zillowHref(address);
+      if (!href) return '';
+      return '<a class="zillow-link" href="' + escHtml(href) + '" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">Zillow</a>';
+    }
+
+    function dashAddressHtml(address) {
+      const addr = String(address || '').trim();
+      if (!addr) return '';
+      return '<div class="today-addr"><span class="today-addr-text">' + mapsDirLink(addr) + '</span>' + zillowLink(addr) + '</div>';
+    }
+
     function setMapsAddressEl(el, address) {
       if (!el) return;
       const addr = String(address || '').trim();
@@ -10028,7 +10076,7 @@
             + '<div style="flex:1;min-width:0">'
             + '<div style="font-size:11px;font-weight:800;color:#4338CA">' + escHtml(apptWhenLabel(a.appointment_at)) + '</div>'
             + '<div style="font-size:13px;font-weight:800;color:#1E1B4B;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + escHtml(a.customer_name || 'No name') + '</div>'
-            + '<div style="font-size:10px;color:#6366F1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + (a.customer_address ? mapsDirLink(a.customer_address) : '') + '</div>'
+            + dashAddressHtml(a.customer_address)
             + '</div>'
             + dashUpcomingActionsHtml(a, state)
             + '</div>';
@@ -13557,7 +13605,7 @@
         + textMockupButtonHtml(lead, false)
         + '</div>'
         + '<div class="today-who"><span class="today-name">' + escHtml(name) + '</span>' + productHtml + (isSelfGenLead(lead) ? ' <span class="self-gen-badge" style="font-size:9px;font-weight:800;background:#DCFCE7;color:#166534;border-radius:4px;padding:1px 5px;vertical-align:middle">Self-gen</span>' : '') + '</div>'
-        + (lead.customer_address ? '<div class="today-addr">' + mapsDirLink(lead.customer_address) + '</div>' : '')
+        + dashAddressHtml(lead.customer_address)
         + '<div class="today-leg">' + escHtml(todayLegLine(lead, index)) + '</div>'
         + todayRetryHtml(lead)
         + (leave ? '<div class="today-leave">' + escHtml(leave) + '</div>' : '')
