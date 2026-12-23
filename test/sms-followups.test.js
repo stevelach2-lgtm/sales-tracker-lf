@@ -29,6 +29,8 @@ const names = [
   'fuReferralSteps',
   'fuReferralBackfillMap',
   'fuReferralPlan',
+  'fuWelcomeEligible',
+  'fuWelcomePlan',
   'fillFuMsg',
   'fuNoTextReason',
   'fuGroupKey',

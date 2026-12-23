@@ -32,6 +32,8 @@ const names = [
   'fuSchedule',
   'fuReferralSteps',
   'fuReferralPlan',
+  'fuWelcomeEligible',
+  'fuWelcomePlan',
   'fuPlan',
   'fillFuMsg',
   'defaultFuTemplates',
@@ -275,7 +277,7 @@ test('Text today lists follow-ups only and leaves confirmations off the card', (
   const listed = fuFollowUpListRows(mixed);
   assert.equal(listed.some(row => row.plan.group === 'confirm'), false);
   assert.equal(html.includes('No-sales, referrals, and appointment confirmations'), false);
-  assert.equal(html.includes('No-sales, referrals · LF '), true);
+  assert.equal(html.includes('No-sales, welcomes, referrals · LF '), true);
   assert.equal(html.includes('fuTextTodayShown(due)'), true);
   assert.equal(html.includes('textAppointmentConfirm('), true);
 });

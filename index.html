@@ -2880,7 +2880,7 @@
             <span id="smsIcon" style="font-size:12px; transition:transform .3s; transform:rotate(0deg)">▼</span>
           </div>
           <div id="smsConfigSection" style="display:none">
-            <div class="s-sub" style="margin-bottom:10px">Edit every follow-up text, including the appointment confirmation, On my way, and Running late. Saved to your account. Use [Name] or [First name] for the customer's first name, [RepName] for yours, [Product] for LeafFilter or permanent lighting on follow-ups, and [Referral link] for the link below. On the confirmation, [Product] is the visit type and drops out when no product is set. [today/tomorrow], [time], and [address] fill from the appointment. On my way and Running late use [minutes].</div>
+            <div class="s-sub" style="margin-bottom:10px">Edit every follow-up text, including the appointment confirmation, On my way, Running late, and the Lighting welcome text. Saved to your account. Use [Name] or [First name] for the customer's first name, [RepName] for yours, [Product] for LeafFilter or permanent lighting on follow-ups, and [Referral link] for the link below. On the confirmation, [Product] is the visit type and drops out when no product is set. [today/tomorrow], [time], and [address] fill from the appointment. On my way and Running late use [minutes].</div>
             <label class="fl">Referral app link</label>
             <input type="url" class="fi" id="fuReferralLink" value="" placeholder="Your referral link" style="margin-bottom:8px;font-size:12px">
             <button type="button" onclick="saveReferralLinkSetting()" style="width:100%;padding:12px;border:1.5px solid var(--border);border-radius:10px;background:#fff;color:#000;font-family:'Inter',sans-serif;font-size:13px;font-weight:700;cursor:pointer;margin-bottom:12px">Save referral link</button>
@@ -3325,6 +3325,7 @@
       onclick="undoLead()">UNDO</button></div>
   <div class="undo-bar" id="fuUndoBar" style="bottom:calc(var(--nav) + 62px + env(safe-area-inset-bottom));max-width:92%;white-space:normal"><span id="fuUndoMsg">Texts stopped</span><button class="undo-btn" type="button" onclick="undoDontText()">Resume texting</button></div>
   <div class="undo-bar" id="smsUndoBar" style="bottom:calc(var(--nav) + 12px + env(safe-area-inset-bottom));max-width:92%;white-space:normal"><span id="smsUndoMsg">Text opened</span><button class="undo-btn" type="button" onclick="undoSentText()">Undo</button></div>
+  <div class="undo-bar" id="welcomeSendBar" style="bottom:calc(var(--nav) + 112px + env(safe-area-inset-bottom));max-width:92%;width:92%;white-space:normal;flex-direction:column;align-items:stretch;gap:8px"><span id="welcomeSendMsg">Lighting sale saved. Welcome text is ready.</span><div style="display:flex;gap:8px"><button class="undo-btn" type="button" onclick="sendLightingWelcomeText()" style="flex:1">Send Welcome Text</button><button class="undo-btn" type="button" onclick="dismissLightingWelcomeText()" style="background:#374151">Later</button></div></div>
 
   <!-- Delete Lead Warning Modal -->
   <div id="deleteWarnOverlay"
@@ -5054,7 +5055,8 @@
     const FU_STEP_NAMES = {
       day1: 'Day 1', day2: 'Day 1', day7: 'Day 7', day30: 'Day 30', seasonal: 'Seasonal',
       referral_install: 'Referral: after install', referral_reminder: 'Referral: reminder',
-      appt_confirm: 'Appointment confirmation'
+      appt_confirm: 'Appointment confirmation',
+      lighting_welcome: 'Lighting welcome'
     };
 
     function fuLeadHasPhone(lead) {
@@ -5227,7 +5229,7 @@
       if (fuNameSuppressed(lead, names)) return null;
       const steps = fuReferralSteps(lead);
       if (!steps.length) return null;
-      const sent = (Array.isArray(touches) ? touches : []).filter(t => !(t && t.step_key === 'appt_confirm'));
+      const sent = (Array.isArray(touches) ? touches : []).filter(t => !(t && (t.step_key === 'appt_confirm' || t.step_key === 'lighting_welcome')));
       const sentKeys = {};
       sent.forEach(t => { if (t && t.step_key) sentKeys[t.step_key] = true; });
       const sentToday = sent.some(t => t && t.sent_on === today);
@@ -5349,9 +5351,41 @@
       return sent ? 'sent' : 'text';
     }
 
-    function fuPlan(lead, touches, today, blocked, names) {
+    function fuWelcomeEligible(lead, today, pending) {
+      if (!lead || lead.status !== 'sold' || lead.is_cancelled) return false;
+      if (lead.product !== 'roofline') return false;
+      if (lead.sales_date && today && lead.sales_date === today) return true;
+      return !!(pending && lead.id && pending[lead.id]);
+    }
+
+    function fuWelcomePlan(lead, touches, today, blocked, names, pending) {
+      if (!fuWelcomeEligible(lead, today, pending)) return null;
+      const reason = (lead && lead.followup_stopped_reason) || '';
+      if (reason === 'Do not text') return { bucket: 'done', group: 'welcome', stoppedReason: 'Do not text' };
+      if (leadSmsSuppressed(lead, blocked || {})) return null;
+      if (fuNameSuppressed(lead, names)) return null;
+      const sent = (Array.isArray(touches) ? touches : []).some(t => t && t.step_key === 'lighting_welcome');
+      if (sent) return null;
+      const date = (lead && lead.sales_date) || today;
+      let bucket = 'today';
+      if (date && today && date < today) bucket = 'overdue';
+      else if (date && today && date > today) bucket = 'upcoming';
+      return {
+        bucket: bucket,
+        group: 'welcome',
+        step: { key: 'lighting_welcome', num: 1, total: 1, date: date || today },
+        date: date || today,
+        hold: false
+      };
+    }
+
+    function fuPlan(lead, touches, today, blocked, names, pending) {
       if (lead && lead.status === 'pending') return fuConfirmPlan(lead, touches, today, blocked, names);
-      if (lead && lead.status === 'sold') return fuReferralPlan(lead, touches, today, blocked, names);
+      if (lead && lead.status === 'sold') {
+        const welcome = fuWelcomePlan(lead, touches, today, blocked, names, pending);
+        if (welcome) return welcome;
+        return fuReferralPlan(lead, touches, today, blocked, names);
+      }
       if (!lead || lead.status !== 'not_sold' || lead.is_cancelled) return null;
       const reason = lead.reasonLabel || '';
       if (fuNoTextReason(reason)) return null;
@@ -5469,6 +5503,7 @@
       const step = row && row.plan && row.plan.step;
       if (!step) return null;
       if (row.plan.group === 'confirm' || step.key === 'appt_confirm') return null;
+      if (row.plan.group === 'welcome' || step.key === 'lighting_welcome') return null;
       const steps = row.plan.group === 'referral'
         ? fuReferralSteps({
           status: 'sold',
@@ -5554,6 +5589,9 @@
           appt_confirm: "Hi [First name], this is [RepName] with LeafFilter, confirming your [Product] appointment [today/tomorrow] at [time] at [address]. If possible, please have all homeowners present. Looking forward to meeting you!",
           on_my_way: "Hi [First name], this is [RepName] with LeafFilter. I'm on my way and should be there in about [minutes] minutes. See you soon!",
           running_late: "Hi [First name], this is [RepName] with LeafFilter. I'm running a little behind and will be there in about [minutes] minutes. Sorry for the wait, see you soon!"
+        },
+        welcome: {
+          lighting_welcome: "Hi [First name], welcome to Lights by LeafFilter! We're excited to get your permanent lights installed. You can download the app and watch the quick setup videos here: https://leaffilterlighting.com/resources/app-manual/ — Steve"
         }
       };
     }
@@ -5620,6 +5658,14 @@
           });
           return;
         }
+        if (group === 'welcome') {
+          if (!out.welcome) return;
+          const text = typeof sg === 'string'
+            ? sg
+            : (sg && typeof sg.lighting_welcome === 'string' ? sg.lighting_welcome : '');
+          if (text.trim()) out.welcome.lighting_welcome = text;
+          return;
+        }
         if (!sg || typeof sg !== 'object') return;
         Object.keys(out[group]).forEach(prod => {
           const sp = sg[prod];
@@ -5657,6 +5703,14 @@
     }
 
     function fuTemplateText(group, product, stepKey) {
+      if (group === 'welcome') {
+        const block = FU_TEMPLATES && FU_TEMPLATES.welcome;
+        let direct = '';
+        if (typeof block === 'string') direct = block;
+        else if (block && typeof block.lighting_welcome === 'string') direct = block.lighting_welcome;
+        if (direct.trim()) return direct;
+        return (defaultFuTemplates().welcome && defaultFuTemplates().welcome.lighting_welcome) || '';
+      }
       if (group === 'confirm') {
         const block = FU_TEMPLATES && FU_TEMPLATES.confirm;
         let direct = '';
@@ -5718,6 +5772,7 @@
     function fuView(lead, touches, today) {
       const reason = (lead.not_sold_reasons && lead.not_sold_reasons.label) || lead.reasonLabel || '';
       const plan = fuPlan({
+        id: lead.id,
         status: lead.status,
         sales_date: lead.sales_date,
         product: lead.product,
@@ -5734,19 +5789,20 @@
         followup_phone: lead.followup_phone || '',
         customer_name: lead.customer_name || '',
         followup_name: lead.followup_name || ''
-      }, (touches || []).map(t => ({ step_key: t.step_key, sent_on: t.sent_on || sentOnEt(t.sent_at) })), today, _fuDoNotTextPhones, _fuDoNotTextNames);
+      }, (touches || []).map(t => ({ step_key: t.step_key, sent_on: t.sent_on || sentOnEt(t.sent_at) })), today, _fuDoNotTextPhones, _fuDoNotTextNames, lightingWelcomePendingMap());
       if (!plan) return null;
       const isConfirm = plan.group === 'confirm';
+      const isWelcome = plan.group === 'welcome';
       const stepLabel = isConfirm && plan.bucket !== 'done'
         ? ((plan.dayWord || 'today') + (plan.timeLabel ? ' at ' + plan.timeLabel : ''))
-        : (plan.step ? fuStepLabel(plan.step) : (FU_STOP_LABELS[plan.stoppedReason] || 'Done'));
+        : (isWelcome && plan.bucket !== 'done' ? 'Lighting welcome' : (plan.step ? fuStepLabel(plan.step) : (FU_STOP_LABELS[plan.stoppedReason] || 'Done')));
       const person = leadPersonName(lead);
       return {
         id: lead.id,
         name: person || 'Customer',
         smsName: person,
         phone: leadPhoneDigits(lead),
-        reason: isConfirm ? 'Appointment' : (plan.group === 'referral' ? 'Sold' : (reason || 'No reason')),
+        reason: isConfirm ? 'Appointment' : ((plan.group === 'referral' || plan.group === 'welcome') ? 'Sold' : (reason || 'No reason')),
         address: lead.customer_address || '',
         notes: lead.notes || '',
         product: isConfirm ? (lead.product || '') : leadProductKey(lead.product),
@@ -6029,11 +6085,12 @@
       }
       const view = _fuLead && _fuLead.view;
       const isConfirm = !!(view && view.plan && view.plan.group === 'confirm');
+      const isWelcome = !!(view && view.plan && view.plan.group === 'welcome');
       const isReferral = !!(view && view.plan && view.plan.group === 'referral');
-      const group = isConfirm ? 'confirm' : (isReferral ? 'referral' : ((view && view.plan && view.plan.group) || fuGroupKey(_fuLead && _fuLead.reason, _fuLead && _fuLead.notes) || 'other'));
+      const group = isConfirm ? 'confirm' : (isWelcome ? 'welcome' : (isReferral ? 'referral' : ((view && view.plan && view.plan.group) || fuGroupKey(_fuLead && _fuLead.reason, _fuLead && _fuLead.notes) || 'other')));
       const product = isConfirm ? ((view && view.product) || '') : ((_fuLead && _fuLead.product) || 'leaffilter');
       let step = view && view.plan && view.plan.step;
-      if (!step && !isReferral && !isConfirm) {
+      if (!step && !isReferral && !isConfirm && !isWelcome) {
         const close = (view && view.salesDate) || todayEtKey();
         step = fuSchedule(group, close, product)[0] || null;
       }
@@ -6160,6 +6217,10 @@
         if (logged && row.plan.step) {
           showSmsUndo(row.id, row.plan.step.key, row.plan.group === 'confirm' || row.plan.step.key === 'appt_confirm');
         }
+        if (logged && row.plan && (row.plan.group === 'welcome' || (row.plan.step && row.plan.step.key === 'lighting_welcome'))) {
+          clearLightingWelcomePending(row.id);
+          hideLightingWelcomeBar();
+        }
         refreshFuViews();
       } finally {
         _fuSending = false;
@@ -6200,6 +6261,7 @@
         if (sb) await sb.from('followup_touches').delete().eq('lead_id', undo.id).eq('step_key', undo.stepKey);
       } catch (e) {}
       if (undo.confirm && _apptConfirmTouches) delete _apptConfirmTouches[undo.id];
+      if (undo.stepKey === 'lighting_welcome') rememberLightingWelcomePending(undo.id);
       try { renderAppointments(); } catch (e) {}
       try { refreshFuViews(); } catch (e) {}
       toast('Send undone', 'ok');
@@ -6502,7 +6564,7 @@
       el.innerHTML = '<div style="background:#FFFBEB;border:1.5px solid #FDE68A;border-radius:14px;padding:12px 14px">'
         + '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px">'
         + '<div style="min-width:0"><div style="font-size:13px;font-weight:800;color:#92400E">Texts to send</div>'
-        + '<div style="font-size:11px;color:#B45309">No-sales, referrals · LF ' + dueLf + ' · LTG ' + dueLtg + '</div></div>'
+        + '<div style="font-size:11px;color:#B45309">No-sales, welcomes, referrals · LF ' + dueLf + ' · LTG ' + dueLtg + '</div></div>'
         + '<div style="display:flex;align-items:center;gap:8px">'
         + '<button type="button" onclick="openFollowUps()" style="background:transparent;border:none;color:#92400E;font-family:\'Inter\',sans-serif;font-size:11px;font-weight:800;cursor:pointer">See all</button>'
         + '<div style="background:#F59E0B;color:#fff;font-size:12px;font-weight:900;padding:4px 10px;border-radius:20px">' + due.length + '</div>'
@@ -6526,7 +6588,7 @@
       });
       const total = groups.overdue.length + groups.today.length + groups.upcoming.length + groups.done.length;
       if (!total) {
-        list.innerHTML = '<div style="text-align:center;padding:30px;color:var(--muted);font-size:13px">No follow-ups yet.<br><span style="font-size:11px;opacity:.7">A no-sale, or a sold job once it has an install date, shows up here on its own.</span></div>';
+        list.innerHTML = '<div style="text-align:center;padding:30px;color:var(--muted);font-size:13px">No follow-ups yet.<br><span style="font-size:11px;opacity:.7">A no-sale, a Lighting welcome after a sale, or a sold job once it has an install date, shows up here on its own.</span></div>';
         return;
       }
       const open = smsWindowOpen();
@@ -6627,6 +6689,65 @@
       if (digits.length === 11 && digits.startsWith('1')) return '+' + digits;
       if (digits.length >= 10) return '+1' + digits.slice(-10);
       return '+' + digits;
+    }
+
+    function lightingWelcomePendingMap() {
+      try {
+        const raw = JSON.parse(localStorage.getItem('lighting_welcome_pending') || '{}');
+        return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+      } catch (e) {
+        return {};
+      }
+    }
+
+    function rememberLightingWelcomePending(id) {
+      if (!id) return;
+      const map = lightingWelcomePendingMap();
+      map[id] = true;
+      try { localStorage.setItem('lighting_welcome_pending', JSON.stringify(map)); } catch (e) {}
+    }
+
+    function clearLightingWelcomePending(id) {
+      if (!id) return;
+      const map = lightingWelcomePendingMap();
+      if (!map[id]) return;
+      delete map[id];
+      try { localStorage.setItem('lighting_welcome_pending', JSON.stringify(map)); } catch (e) {}
+    }
+
+    let _lightingWelcomeLead = null;
+
+    function hideLightingWelcomeBar() {
+      const bar = document.getElementById('welcomeSendBar');
+      if (bar) bar.classList.remove('show');
+    }
+
+    function dismissLightingWelcomeText() {
+      hideLightingWelcomeBar();
+    }
+
+    function offerLightingWelcomeText(lead) {
+      if (!lead || lead.status !== 'sold' || lead.product !== 'roofline' || lead.is_cancelled) return;
+      rememberLightingWelcomePending(lead.id);
+      _lightingWelcomeLead = lead;
+      const bar = document.getElementById('welcomeSendBar');
+      const msg = document.getElementById('welcomeSendMsg');
+      const first = smsFirstName(lead.customer_name || lead.followup_name || '');
+      if (msg) msg.textContent = first ? ('Lighting sale saved. Welcome text ready for ' + first + '.') : 'Lighting sale saved. Welcome text is ready.';
+      if (bar) bar.classList.add('show');
+    }
+
+    async function sendLightingWelcomeText() {
+      const lead = _lightingWelcomeLead;
+      if (!lead) return;
+      await ensureDoNotTextPhones();
+      const view = fuView(lead, [], todayEtKey());
+      if (!view || !view.plan || view.plan.group !== 'welcome' || view.plan.bucket === 'done') {
+        hideLightingWelcomeBar();
+        toast(view && view.plan && view.plan.stoppedReason === 'Do not text' ? 'Texts are off for this customer' : 'Welcome text is not ready', 'err');
+        return;
+      }
+      await sendFollowUpRow(view);
     }
 
     function openSmsComposer(phone, msg) {
@@ -6861,6 +6982,24 @@
           : 'Sale of $' + amt.toLocaleString() + ' logged!');
         scheduleMileageRecalc(mileageDate);
         try { await stopOpenFollowupsForSale(contact.phone || payload.customer_phone); } catch (e) {}
+        if (product === 'roofline') {
+          offerLightingWelcomeText({
+            id: data.id,
+            status: 'sold',
+            product: 'roofline',
+            sales_date: payload.sales_date || todayEtKey(),
+            install_date: payload.install_date || '',
+            customer_name: contact.name || payload.customer_name || '',
+            customer_phone: contact.phone || payload.customer_phone || '',
+            followup_name: contact.name || '',
+            followup_phone: contact.phone || '',
+            followup_done: true,
+            followup_status: 'stopped',
+            followup_stopped_reason: 'sold',
+            is_cancelled: false
+          });
+        }
+        try { loadTextToday(); } catch (e) {}
         loadAppointments();
         resetLog();
         return true;
@@ -6982,6 +7121,10 @@
       lastUndo = null;
       document.getElementById('undoBar').classList.remove('show');
       clearTimeout(undoTimer);
+      if (undo.id) {
+        clearLightingWelcomePending(undo.id);
+        hideLightingWelcomeBar();
+      }
       if (mileageDate) scheduleMileageRecalc(mileageDate);
       if (document.getElementById('p-dash')?.classList.contains('active')) loadDash();
       else loadAppointments();
@@ -7868,6 +8011,23 @@
       if (error) { toast('Error saving', 'err'); console.error(error); return; }
       if (!esCancelled && !esBtd) {
         try { await stopOpenFollowupsForSale(soldPhone); } catch (e) {}
+      }
+      if (payload.status === 'sold' && payload.product === 'roofline' && !payload.is_cancelled && esInitialStatus !== 'sold') {
+        offerLightingWelcomeText({
+          id: soldLeadId,
+          status: 'sold',
+          product: 'roofline',
+          sales_date: payload.sales_date || todayEtKey(),
+          install_date: payload.install_date || '',
+          customer_name: payload.customer_name || payload.followup_name || '',
+          customer_phone: payload.customer_phone || payload.followup_phone || '',
+          followup_name: payload.followup_name || '',
+          followup_phone: payload.followup_phone || '',
+          followup_done: true,
+          followup_status: 'stopped',
+          followup_stopped_reason: 'sold',
+          is_cancelled: false
+        });
       }
       toast('Lead updated ✓', 'ok');
       document.getElementById('editOverlay').classList.remove('open');
@@ -8923,6 +9083,32 @@
       addTravelField('fuOnMyWayTemplate', 'On my way', 'on_my_way');
       addTravelField('fuRunningLateTemplate', 'Running late', 'running_late');
       container.appendChild(confirmBox);
+      const welcomeBox = document.createElement('div');
+      welcomeBox.style.cssText = 'background:#F9FAFB;border:1.5px solid var(--border);border-radius:12px;padding:12px;margin-bottom:10px';
+      const welcomeTitle = document.createElement('div');
+      welcomeTitle.style.cssText = 'font-size:12px;font-weight:800;margin-bottom:4px';
+      welcomeTitle.textContent = 'Lighting Welcome Text';
+      const welcomeHint = document.createElement('div');
+      welcomeHint.style.cssText = 'font-size:11px;color:var(--muted);line-height:1.4;margin-bottom:8px';
+      welcomeHint.textContent = 'Sent after a Lighting sale is marked Sold. LeafFilter sales, no-sales, and cancelled jobs do not get this text. [First name] is the customer\'s first name only.';
+      const welcomeLabel = document.createElement('label');
+      welcomeLabel.style.cssText = 'font-size:10px;font-weight:700;color:var(--muted);display:block;margin:0 0 4px';
+      welcomeLabel.textContent = 'Lighting Welcome Text';
+      welcomeLabel.setAttribute('for', 'fuWelcomeTemplate');
+      const welcomeTa = document.createElement('textarea');
+      welcomeTa.id = 'fuWelcomeTemplate';
+      welcomeTa.className = 'fi';
+      welcomeTa.style.cssText = 'font-size:12px;padding:8px;height:110px';
+      welcomeTa.value = (_localFuMsgs.welcome && _localFuMsgs.welcome.lighting_welcome) || defaultFuTemplates().welcome.lighting_welcome;
+      welcomeTa.addEventListener('input', () => {
+        if (!_localFuMsgs.welcome || typeof _localFuMsgs.welcome !== 'object') _localFuMsgs.welcome = {};
+        _localFuMsgs.welcome.lighting_welcome = welcomeTa.value;
+      });
+      welcomeBox.appendChild(welcomeTitle);
+      welcomeBox.appendChild(welcomeHint);
+      welcomeBox.appendChild(welcomeLabel);
+      welcomeBox.appendChild(welcomeTa);
+      container.appendChild(welcomeBox);
       const stepNames = {
         day1: 'Day 1 — sorry I missed you', day2: 'Day 1', day7: 'Day 7', day30: 'Day 30', seasonal: 'Seasonal',
         referral_install: 'Referral: after install', referral_reminder: 'Referral: reminder'
